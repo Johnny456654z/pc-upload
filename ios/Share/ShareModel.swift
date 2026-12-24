@@ -38,6 +38,8 @@ final class ShareModel {
         task = Task { await run() }
     }
 
+    @ObservationIgnored private let batchID = UUID().uuidString
+
     func cancel() {
         task?.cancel()
         close()
@@ -83,7 +85,8 @@ final class ShareModel {
         defer { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }
         let sender = FileSender(client: client, chunkSize: 4 * 1024 * 1024)
         try await sender.send(file: file, name: file.lastPathComponent, folder: folder, date: await MediaDate.taken(file),
-                              group: group, role: group == nil ? nil : isPhoto ? "photo" : "video") { value in
+                              group: group, role: group == nil ? nil : isPhoto ? "photo" : "video",
+                              batch: group == nil ? .init(id: batchID, count: count, done: sent + failed.count, bytes: 0, doneBytes: 0) : nil) { value in
             Task { @MainActor in self.fraction = value }
         }
         if let group { try await client.save(group: group, parts: 1) }

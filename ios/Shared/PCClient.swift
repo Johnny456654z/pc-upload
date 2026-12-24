@@ -163,6 +163,16 @@ final class PCClient: @unchecked Sendable {
         /// Only used between iPhones, to rebuild a Live Photo from its files.
         var group: String?
         var role: String?
+        /// Lets the PC show how far along the whole upload is.
+        var batch: BatchProgress?
+    }
+    struct BatchProgress: Codable {
+        var id: String
+        var count: Int
+        var done: Int
+        /// Zero when the sizes aren't known in advance.
+        var bytes: Int64
+        var doneBytes: Int64
     }
     struct Offset: Codable { var offset: Int64 }
     struct Finished: Codable { var name: String }

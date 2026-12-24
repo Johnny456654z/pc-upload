@@ -6,7 +6,13 @@ using System.Text.Json;
 
 namespace Receiver.Core;
 
-public sealed record BeginRequest(string Folder, string Name, long Size, string Sha256, long ModifiedMs);
+public sealed record BeginRequest(string Folder, string Name, long Size, string Sha256, long ModifiedMs, BatchProgress? Batch = null);
+
+/// <summary>How far along the phone says the whole upload is. Bytes is zero when the sizes weren't known in advance.</summary>
+public sealed record BatchProgress(string Id, int Count, int Done, long Bytes, long DoneBytes);
+
+/// <summary>The upload now arriving, and how much this PC had received in total when the phone last reported.</summary>
+public sealed record Arriving(string Folder, BatchProgress Batch, long ReceivedThen);
 public sealed record BeginResult(string Status, string Id, long Offset, string Name);
 public sealed record FolderInfo(string Name, string Path, int Files, int Folders);
 public sealed record SavedFile(string Folder, string Name, long Size, DateTime At);
@@ -32,6 +38,7 @@ public sealed class UploadStore
     public string MainFolder { get; }
     public long BytesReceived => Interlocked.Read(ref _bytesReceived);
     public event Action<SavedFile>? FileSaved;
+    public Arriving? Arriving { get; private set; }
 
     private string Work => Path.Combine(MainFolder, PathRules.WorkFolder);
     private string PartPath(string id) => Path.Combine(Work, id + ".part");
@@ -73,10 +80,12 @@ public sealed class UploadStore
     {
         if (r.Size < 0 || r.Sha256 is not { Length: 64 } || !r.Sha256.All(Uri.IsHexDigit))
             throw new ReceiverException(400, "The phone sent incomplete file details.");
-        var request = r with { Name = PathRules.CleanName(r.Name), Sha256 = r.Sha256.ToLowerInvariant() };
+        var request = r with { Batch = null, Name = PathRules.CleanName(r.Name), Sha256 = r.Sha256.ToLowerInvariant() };
         var dir = PathRules.Resolve(MainFolder, request.Folder);
         var id = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(
             $"{request.Folder}\n{request.Name}\n{request.Size}\n{request.Sha256}")))[..32];
+
+        if (r.Batch is { Count: > 0 } batch) Arriving = new Arriving(request.Folder, batch, BytesReceived);
 
         using var _ = await LockAsync(id, ct);
         if (await FindExistingAsync(dir, request, ct) is { } existing)

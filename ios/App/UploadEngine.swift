@@ -302,7 +302,10 @@ final class UploadEngine {
             do {
                 try await sender.send(file: file, name: piece.name, folder: batch.folder, date: date,
                                       group: batch.phone == nil ? nil : item.id.uuidString,
-                                      role: batch.phone == nil ? nil : piece.role) { fraction in
+                                      role: batch.phone == nil ? nil : piece.role,
+                                      batch: batch.phone == nil ? PCClient.BatchProgress(
+                                          id: batch.id.uuidString, count: batch.count, done: batch.done + batch.failed,
+                                          bytes: batch.totalBytes, doneBytes: sentBytes(batch)) : nil) { fraction in
                     Task { @MainActor in
                         self.update(item.id) {
                             let now = (Double(part) + fraction) / Double(parts)
