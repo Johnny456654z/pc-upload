@@ -313,7 +313,7 @@ final class UploadEngine {
                                       batch: batch.phone == nil ? PCClient.BatchProgress(
                                           id: batch.id.uuidString, count: batch.count, done: batch.done + batch.failed,
                                           bytes: batch.totalBytes, doneBytes: sentBytes(batch)) : nil,
-                                      details: toSend) { fraction in
+                                      details: toSend, caption: batch.phone == nil ? details.caption : nil) { fraction in
                     Task { @MainActor in
                         self.update(item.id) {
                             let now = (Double(part) + fraction) / Double(parts)

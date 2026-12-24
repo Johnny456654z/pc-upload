@@ -8,12 +8,12 @@ struct FileSender {
     var transport: PCClient.Transport?
 
     func send(file: URL, name: String, folder: String, date: Date?, group: String? = nil, role: String? = nil,
-              batch: PCClient.BatchProgress? = nil, details: PhotoDetails? = nil,
+              batch: PCClient.BatchProgress? = nil, details: PhotoDetails? = nil, caption: String? = nil,
               progress: @escaping @Sendable (Double) -> Void) async throws {
         let size = Int64(try file.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0)
         let body = PCClient.BeginBody(
             folder: folder, name: name, size: size, sha256: try Self.checksum(file),
-            modifiedMs: Int64((date ?? .now).timeIntervalSince1970 * 1000), group: group, role: role, batch: batch, details: details)
+            modifiedMs: Int64((date ?? .now).timeIntervalSince1970 * 1000), group: group, role: role, batch: batch, details: details, caption: caption)
         var attempt = 1
         while true {
             do {

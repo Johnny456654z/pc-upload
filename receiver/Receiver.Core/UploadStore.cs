@@ -6,7 +6,7 @@ using System.Text.Json;
 
 namespace Receiver.Core;
 
-public sealed record BeginRequest(string Folder, string Name, long Size, string Sha256, long ModifiedMs, BatchProgress? Batch = null, PhotoDetails? Details = null);
+public sealed record BeginRequest(string Folder, string Name, long Size, string Sha256, long ModifiedMs, BatchProgress? Batch = null, PhotoDetails? Details = null, string? Caption = null);
 
 /// <summary>How far along the phone says the whole upload is. Bytes is zero when the sizes weren't known in advance.</summary>
 public sealed record BatchProgress(string Id, int Count, int Done, long Bytes, long DoneBytes);
@@ -80,7 +80,8 @@ public sealed class UploadStore
     {
         if (r.Size < 0 || r.Sha256 is not { Length: 64 } || !r.Sha256.All(Uri.IsHexDigit))
             throw new ReceiverException(400, "The phone sent incomplete file details.");
-        var request = r with { Batch = null, Name = PathRules.CleanName(r.Name), Sha256 = r.Sha256.ToLowerInvariant() };
+        var original = PathRules.CleanName(r.Name);
+        var request = r with { Batch = null, Name = PathRules.WithCaption(original, r.Caption ?? r.Details?.Caption), Caption = null, Sha256 = r.Sha256.ToLowerInvariant() };
         var dir = PathRules.Resolve(MainFolder, request.Folder);
         var id = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(
             $"{request.Folder}\n{request.Name}\n{request.Size}\n{request.Sha256}")))[..32];
@@ -88,9 +89,10 @@ public sealed class UploadStore
         if (r.Batch is { Count: > 0 } batch) Arriving = new Arriving(request.Folder, batch, BytesReceived);
 
         using var _ = await LockAsync(id, ct);
-        if (await FindExistingAsync(dir, request, ct) is { } existing)
+        if (await FindExistingAsync(dir, original, request, ct) is { } existing)
         {
             // The photo is here already, but a caption may have been added since.
+            if (request.Name != original) existing = Rename(dir, existing, request.Name);
             WriteDetails(Path.Combine(dir, existing), request.Details);
             return new BeginResult("have", id, request.Size, existing);
         }
@@ -164,9 +166,7 @@ public sealed class UploadStore
         string name;
         lock (_naming)
         {
-            var n = 1;
-            while (File.Exists(Path.Combine(dir, PathRules.Numbered(meta.Name, n)))) n++;
-            name = PathRules.Numbered(meta.Name, n);
+            name = FreeName(dir, meta.Name);
             File.Move(part, Path.Combine(dir, name), overwrite: false);
         }
         File.Delete(MetaPath(id));
@@ -185,15 +185,46 @@ public sealed class UploadStore
         }
     }
 
-    private static async Task<string?> FindExistingAsync(string dir, BeginRequest r, CancellationToken ct)
+    /// <summary>The same file under its own name, a numbered one, or one with an earlier caption.</summary>
+    private static async Task<string?> FindExistingAsync(string dir, string original, BeginRequest r, CancellationToken ct)
     {
-        for (var n = 1; ; n++)
+        if (!Directory.Exists(dir)) return null;
+        string stem = Path.GetFileNameWithoutExtension(original), ext = Path.GetExtension(original);
+        var same = new DirectoryInfo(dir).EnumerateFiles(stem + "*" + ext)
+            .Where(f => f.Length == r.Size && f.Extension.Equals(ext, StringComparison.OrdinalIgnoreCase)
+                && Path.GetFileNameWithoutExtension(f.Name) is var s && (s.Length == stem.Length || s[stem.Length..].StartsWith(" (")))
+            .OrderByDescending(f => PathRules.IsNumbered(f.Name, r.Name)).ToList();
+        foreach (var file in same)
+            if (await HashFileAsync(file.FullName, ct) == r.Sha256) return file.Name;
+        return null;
+    }
+
+    /// <summary>Gives a photo that is already here its new caption, along with its details file.</summary>
+    private string Rename(string dir, string from, string wanted)
+    {
+        if (PathRules.IsNumbered(from, wanted)) return from;
+        lock (_naming)
         {
-            var name = PathRules.Numbered(r.Name, n);
-            var info = new FileInfo(Path.Combine(dir, name));
-            if (!info.Exists) return null;
-            if (info.Length == r.Size && await HashFileAsync(info.FullName, ct) == r.Sha256) return name;
+            var name = FreeName(dir, wanted);
+            try
+            {
+                File.Move(Path.Combine(dir, from), Path.Combine(dir, name), overwrite: false);
+                var details = Path.Combine(dir, from + Sidecar.Extension);
+                if (File.Exists(details)) File.Move(details, Path.Combine(dir, name + Sidecar.Extension), overwrite: false);
+                return name;
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                throw new ReceiverException(500, "The photo is on the PC, but its name couldn't be changed. Close it there and try again.");
+            }
         }
+    }
+
+    private static string FreeName(string dir, string wanted)
+    {
+        var n = 1;
+        while (File.Exists(Path.Combine(dir, PathRules.Numbered(wanted, n)))) n++;
+        return PathRules.Numbered(wanted, n);
     }
 
     private static async Task<string> HashFileAsync(string path, CancellationToken ct)

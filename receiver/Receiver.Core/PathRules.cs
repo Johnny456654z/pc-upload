@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 
 namespace Receiver.Core;
@@ -27,6 +28,50 @@ public static class PathRules
             clean = clean[..(150 - ext.Length)].TrimEnd('.', ' ') + ext;
         }
         return clean;
+    }
+
+    /// <summary>IMG_1234.HEIC with the caption "At the beach" becomes "IMG_1234 (At the beach).HEIC".</summary>
+    public static string WithCaption(string cleanName, string? caption)
+    {
+        const int longest = 80; // The whole caption is always in the details file.
+        var ext = Path.GetExtension(cleanName);
+        var stem = Path.GetFileNameWithoutExtension(cleanName);
+        var room = Math.Min(longest, 150 - stem.Length - ext.Length - 3);
+        var text = CaptionForName(caption ?? "");
+        if (text.Length == 0 || room < 8) return cleanName;
+        if (text.Length > room)
+        {
+            // Cuts between whole characters, never through the middle of an emoji.
+            var kept = new StringBuilder();
+            var parts = StringInfo.GetTextElementEnumerator(text);
+            while (parts.MoveNext() && kept.Length + parts.GetTextElement().Length < room) kept.Append(parts.GetTextElement());
+            text = kept.ToString().TrimEnd() + "\u2026";
+        }
+        return $"{stem} ({text}){ext}";
+    }
+
+    private static string CaptionForName(string caption)
+    {
+        var o = new StringBuilder();
+        foreach (var c in caption.Normalize(NormalizationForm.FormC))
+        {
+            if (c is '/' or '\\' or '|') o.Append('-');
+            else if (c == '"') o.Append('\'');
+            else if (char.IsWhiteSpace(c) || c < 32 || Forbidden.Contains(c)) o.Append(' ');
+            // Invisible direction marks can make a file name read as something it isn't. Joiners are part of emoji.
+            else if (char.GetUnicodeCategory(c) is UnicodeCategory.Control or UnicodeCategory.Format && c != '\u200D') continue;
+            else o.Append(c);
+        }
+        return string.Join(' ', o.ToString().Split(' ', StringSplitOptions.RemoveEmptyEntries));
+    }
+
+    /// <summary>True for "name", and for "name (2)" and so on.</summary>
+    public static bool IsNumbered(string file, string name)
+    {
+        if (file.Equals(name, StringComparison.OrdinalIgnoreCase)) return true;
+        string stem = Path.GetFileNameWithoutExtension(file), want = Path.GetFileNameWithoutExtension(name) + " (";
+        return stem.StartsWith(want, StringComparison.OrdinalIgnoreCase) && stem.EndsWith(')')
+            && stem[want.Length..^1] is { Length: > 0 and < 7 } n && n.All(char.IsAsciiDigit);
     }
 
     public static bool IsSafeSegment(string s) =>

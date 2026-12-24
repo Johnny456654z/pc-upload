@@ -38,6 +38,7 @@ final class DuoTests: XCTestCase {
         defer { continueAfterFailure = false }
         let folder = URL(fileURLWithPath: "/tmp/pc/Vacation")
         let files = ((try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []).filter { $0.pathExtension == "xmp" }
+        XCTAssertTrue(files.contains { $0.lastPathComponent.precomposedStringWithCanonicalMapping.contains(" (\(caption)).") }, "\(files.map(\.lastPathComponent))")
         let texts = files.compactMap { try? String(contentsOf: $0, encoding: .utf8) }
         XCTAssertEqual(texts.filter { $0.contains(caption) && $0.contains("birthday") && $0.contains("<xmp:Rating>5<") && $0.contains("Favorite>True<") }.count, 1,
                        "Found \(files.count) details files")

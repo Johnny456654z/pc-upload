@@ -167,6 +167,8 @@ final class PCClient: @unchecked Sendable {
         var batch: BatchProgress?
         /// What Photos knows that the file itself doesn't.
         var details: PhotoDetails?
+        /// Goes into the file's name on the PC. Also sent with a Live Photo's clip, so both keep the same name.
+        var caption: String?
     }
     struct BatchProgress: Codable {
         var id: String
