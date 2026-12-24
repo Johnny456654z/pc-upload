@@ -13,6 +13,11 @@ public partial class App : Application
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+        if (e.Args is [Firewall.Argument, var port])
+        {
+            Shutdown(int.TryParse(port, out var number) ? Firewall.Allow(number) : 1);
+            return;
+        }
         _show = new EventWaitHandle(false, EventResetMode.AutoReset, "PCUploadReceiver.Show");
         _single = new Mutex(true, "PCUploadReceiver.Single", out var first);
         if (!first)

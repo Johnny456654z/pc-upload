@@ -70,6 +70,7 @@
         <StackPanel Grid.Row="1" Margin="40,0,40,44">
           <TextBlock x:Name="Status" Text="Starting" FontFamily="{StaticResource Display}" FontSize="46" FontWeight="Bold" TextAlignment="Center"/>
           <TextBlock x:Name="StatusDetail" Foreground="{StaticResource Quiet}" FontSize="16" TextAlignment="Center" TextWrapping="Wrap" Margin="0,4,0,0"/>
+          <Button x:Name="FirewallButton" Content="Allow iPhones" Style="{StaticResource BigWhite}" HorizontalAlignment="Center" Padding="30,0" Margin="0,20,0,0" Click="AllowInFirewall" Visibility="Collapsed"/>
         </StackPanel>
         <Border Grid.Row="2" BorderBrush="#14FFFFFF" BorderThickness="0,1,0,0" Margin="32,0" Padding="0,22,0,26">
           <DockPanel>

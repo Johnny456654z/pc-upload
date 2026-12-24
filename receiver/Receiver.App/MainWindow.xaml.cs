@@ -26,6 +26,8 @@ public partial class MainWindow : Window
     private readonly FolderContents _contents = new();
     private ReceiverServer? _server;
     private MdnsAdvertiser? _mdns;
+    private bool _blocked;
+    private DateTime _firewallRead;
     private PairRequest? _asking;
     private long _lastBytes;
     private double _speed;
@@ -68,6 +70,7 @@ public partial class MainWindow : Window
             _mdns.Start();
             _lastBytes = 0;
             _foldersRead = default;
+            CheckFirewall();
             _timer.Start();
             Refresh();
         }
@@ -81,6 +84,21 @@ public partial class MainWindow : Window
             PhoneText.Text = "Not receiving";
             PhoneDetail.Text = "See Home";
         }
+    }
+
+    private void CheckFirewall()
+    {
+        _firewallRead = DateTime.UtcNow;
+        _blocked = Firewall.IsBlocking(_settings.Port);
+    }
+
+    private async void AllowInFirewall(object sender, RoutedEventArgs e)
+    {
+        FirewallButton.IsEnabled = false;
+        await Firewall.AskWindowsAsync(_settings.Port);
+        FirewallButton.IsEnabled = true;
+        CheckFirewall();
+        Refresh();
     }
 
     public async Task StopReceiverAsync()
@@ -117,9 +135,13 @@ public partial class MainWindow : Window
         if (receiving) ShowProgress(store.Arriving, bytes);
         else
         {
-            Status.Text = "Ready";
-            StatusDetail.Text = "Open PC Upload on your iPhone and pick a folder";
+            Status.Text = _blocked ? "One more step" : "Ready";
+            StatusDetail.Text = _blocked ? "Windows Firewall is blocking your iPhone. Press the button, then Yes." : "Open PC Upload on your iPhone and pick a folder";
         }
+        // A phone that gets through is the best proof that nothing blocks it.
+        if (seen) _blocked = false;
+        else if (DateTime.UtcNow - _firewallRead > TimeSpan.FromSeconds(5)) CheckFirewall();
+        FirewallButton.Visibility = _blocked && !receiving ? Visibility.Visible : Visibility.Collapsed;
         Progress.Visibility = receiving ? Visibility.Visible : Visibility.Collapsed;
 
         var ips = MdnsAdvertiser.LocalAddresses().Take(3).Select(a => _settings.Port == 47800 ? a.ToString() : $"{a}:{_settings.Port}").ToList();
