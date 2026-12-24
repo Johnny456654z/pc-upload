@@ -119,7 +119,8 @@ public sealed class FolderContents
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return []; }
     }
 
-    public static bool IsVisible(FileSystemInfo i) => !i.Name.StartsWith('.') && (i.Attributes & (FileAttributes.Hidden | FileAttributes.System)) == 0;
+    public static bool IsVisible(FileSystemInfo i) => !i.Name.StartsWith('.') && (i.Attributes & (FileAttributes.Hidden | FileAttributes.System)) == 0
+        && !Receiver.Core.Sidecar.Is(i.FullName);
 
     public static List<FolderRow> Folders(string main)
     {

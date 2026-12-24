@@ -165,6 +165,8 @@ final class PCClient: @unchecked Sendable {
         var role: String?
         /// Lets the PC show how far along the whole upload is.
         var batch: BatchProgress?
+        /// What Photos knows that the file itself doesn't.
+        var details: PhotoDetails?
     }
     struct BatchProgress: Codable {
         var id: String

@@ -241,16 +241,16 @@ final class UploadEngine {
         do {
             let started = Date.now
             let assetID = item.assetID
-            let plan = await Task.detached { () -> (ExportPlan, Date?)? in
+            let plan = await Task.detached { () -> (ExportPlan, PhotoDetails, Date?)? in
                 guard let asset = PhotoLibrary.asset(assetID) else { return nil }
-                return (PhotoLibrary.plan(for: asset, livePhotos: UploadOptions.livePhotos, edits: UploadOptions.edits), asset.creationDate)
+                return (PhotoLibrary.plan(for: asset, livePhotos: UploadOptions.livePhotos, edits: UploadOptions.edits), PhotoDetails(asset), asset.creationDate)
             }.value
-            guard let (export, taken) = plan, !export.pieces.isEmpty else {
+            guard let (export, details, taken) = plan, !export.pieces.isEmpty else {
                 batch.finish(index, error: "This photo is no longer on your iPhone.")
                 return
             }
             for (n, piece) in export.pieces.enumerated() {
-                try await send(piece, date: taken, batch: batch, item: item, part: n, of: export.pieces.count)
+                try await send(piece, details: details, date: taken, batch: batch, item: item, part: n, of: export.pieces.count)
             }
             if let phone = batch.phone {
                 try await nearby.client(for: phone.id).save(group: item.id.uuidString, parts: export.pieces.count)
@@ -279,7 +279,7 @@ final class UploadEngine {
         }
     }
 
-    private func send(_ piece: ExportPiece, date: Date?, batch: UploadBatch, item: UploadItem, part: Int, of parts: Int) async throws {
+    private func send(_ piece: ExportPiece, details: PhotoDetails, date: Date?, batch: UploadBatch, item: UploadItem, part: Int, of parts: Int) async throws {
         let workspace = scratch.appending(path: UUID().uuidString)
         try FileManager.default.createDirectory(at: workspace, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: workspace) }
@@ -288,6 +288,13 @@ final class UploadEngine {
         update(item.id) { $0.name = piece.name; $0.phase = .preparing }
         try await PhotoLibrary.export(piece.resource, to: file) { _ in }
         try Task.checkCancellation()
+        // A Live Photo's clip belongs to its picture, which carries the details for both.
+        var mine: PhotoDetails?
+        if ["photo", "video", "editedPhoto", "editedVideo"].contains(piece.role) {
+            mine = details
+            await mine?.compare(with: file)
+        }
+        let toSend = mine
         update(item.id) { $0.phase = .sending }
 
         while true {
@@ -305,7 +312,8 @@ final class UploadEngine {
                                       role: batch.phone == nil ? nil : piece.role,
                                       batch: batch.phone == nil ? PCClient.BatchProgress(
                                           id: batch.id.uuidString, count: batch.count, done: batch.done + batch.failed,
-                                          bytes: batch.totalBytes, doneBytes: sentBytes(batch)) : nil) { fraction in
+                                          bytes: batch.totalBytes, doneBytes: sentBytes(batch)) : nil,
+                                      details: toSend) { fraction in
                     Task { @MainActor in
                         self.update(item.id) {
                             let now = (Double(part) + fraction) / Double(parts)

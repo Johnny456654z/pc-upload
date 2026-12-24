@@ -12,6 +12,12 @@ enum MediaDate {
             let format = DateFormatter()
             format.locale = Locale(identifier: "en_US_POSIX")
             format.dateFormat = "yyyy:MM:dd HH:mm:ss"
+            // Without this, a photo taken in another time zone would get the wrong time.
+            if let zone = exif[kCGImagePropertyExifOffsetTimeOriginal] as? String {
+                format.dateFormat = "yyyy:MM:dd HH:mm:ssxxx"
+                if let date = format.date(from: text + zone) { return date }
+                format.dateFormat = "yyyy:MM:dd HH:mm:ss"
+            }
             return format.date(from: text)
         }
         guard let item = try? await AVURLAsset(url: file).load(.creationDate) else { return nil }

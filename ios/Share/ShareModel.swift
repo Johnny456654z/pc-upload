@@ -83,10 +83,14 @@ final class ShareModel {
         let isPhoto = Self.mediaType(provider).flatMap { UTType($0) }?.conforms(to: .image) ?? true
         let file = try await Self.copyOut(provider)
         defer { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }
+        let taken = await MediaDate.taken(file)
+        var details = PhotoDetails.find(name: file.lastPathComponent, taken: taken)
+        await details?.compare(with: file)
         let sender = FileSender(client: client, chunkSize: 4 * 1024 * 1024)
-        try await sender.send(file: file, name: file.lastPathComponent, folder: folder, date: await MediaDate.taken(file),
+        try await sender.send(file: file, name: file.lastPathComponent, folder: folder, date: taken,
                               group: group, role: group == nil ? nil : isPhoto ? "photo" : "video",
-                              batch: group == nil ? .init(id: batchID, count: count, done: sent + failed.count, bytes: 0, doneBytes: 0) : nil) { value in
+                              batch: group == nil ? .init(id: batchID, count: count, done: sent + failed.count, bytes: 0, doneBytes: 0) : nil,
+                              details: details) { value in
             Task { @MainActor in self.fraction = value }
         }
         if let group { try await client.save(group: group, parts: 1) }

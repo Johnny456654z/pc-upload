@@ -214,6 +214,46 @@ class ReceiverTests(unittest.TestCase):
         self.assertEqual(call("POST", f"/v1/uploads/{b['id']}/finish")[0], 422)
         self.assertFalse((self.dir / "Bad").exists())
 
+    def test_details_from_photos_are_saved_beside_the_photo(self):
+        import xml.etree.ElementTree as ET
+        ns = {"dc": "http://purl.org/dc/elements/1.1/", "rdf": "http://www.w3.org/1999/02/22-rdf-syntax-ns#",
+              "xmp": "http://ns.adobe.com/xap/1.0/", "exif": "http://ns.adobe.com/exif/1.0/"}
+        folder, data = self.dir / "Captions", os.urandom(5000)
+        post("/v1/folders/create", {"parent": "", "name": "Captions"})
+
+        def send(name, data, details):
+            s, r = post("/v1/uploads/begin", {"folder": "Captions", "name": name, "size": len(data), "sha256": sha(data), "modifiedMs": 1700000000000, "details": details})
+            self.assertEqual(s, 200, r)
+            if r["status"] == "upload":
+                self.assertEqual(call("PUT", f"/v1/uploads/{r['id']}/chunk?offset=0", data)[0], 200)
+                self.assertEqual(call("POST", f"/v1/uploads/{r['id']}/finish")[0], 200)
+            return r["status"]
+
+        text = "\u05d9\u05d5\u05dd \u05d4\u05d5\u05dc\u05d3\u05ea \U0001F382 <b>&\nsecond line\u0001"
+        self.assertEqual(send("a.heic", data, {"caption": text, "keywords": ["sea", "a & b"], "rating": 4, "favorite": True, "albums": ["Trip"],
+                                               "latitude": -33.8568, "longitude": 151.2153, "altitude": 12.5}), "upload")
+        self.assertEqual((folder / "a.heic").read_bytes(), data) # The original is untouched.
+        side = folder / "a.heic.xmp"
+        x = ET.parse(side)
+        self.assertEqual(x.find(".//dc:description//rdf:li", ns).text, text.replace("\u0001", ""))
+        self.assertEqual([e.text for e in x.findall(".//dc:subject//rdf:li", ns)], ["sea", "a & b"])
+        self.assertEqual(x.find(".//xmp:Rating", ns).text, "4")
+        self.assertEqual(x.find(".//exif:GPSLatitude", ns).text, "33,51.408000S")
+        self.assertEqual(x.find(".//exif:GPSLongitude", ns).text, "151,12.918000E")
+        # Sent again with a new caption: no second copy, but the caption is updated.
+        self.assertEqual(send("a.heic", data, {"caption": "new"}), "have")
+        self.assertEqual(ET.parse(side).find(".//dc:description//rdf:li", ns).text, "new")
+        # Changed by another program: left alone.
+        side.write_text(side.read_text("utf-8").replace("PC Upload", "Lightroom"), "utf-8")
+        before = side.read_bytes()
+        send("a.heic", data, {"caption": "newer"})
+        self.assertEqual(side.read_bytes(), before)
+        # Nothing to add, no extra file. And details files don't count as photos.
+        send("b.heic", os.urandom(900), {"latitude": 1.5, "longitude": 2.5, "takenMs": 1700000000000})
+        self.assertEqual(sorted(f.name for f in folder.iterdir()), ["a.heic", "a.heic.xmp", "b.heic"])
+        found = [f for f in post("/v1/folders/list", {"path": ""})[1]["folders"] if f["name"] == "Captions"][0]
+        self.assertEqual(found["files"], 2)
+
     def test_folders_cannot_escape(self):
         for bad in ["..", "../x", "a/../../x", "C:/Windows", "/etc", "a\\..\\..", ".pcupload", "a//b", "CON", "x."]:
             self.assertEqual(self.begin("a.jpg", b"1", bad)[0], 400, bad)

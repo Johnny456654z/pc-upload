@@ -67,6 +67,7 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.pcupload.app.share
     info:
       properties:
+        NSPhotoLibraryUsageDescription: Reads the captions and other details of the photos you share, so they are sent too.
         NSExtension:
           NSExtensionPointIdentifier: com.apple.share-services
           NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).ShareViewController

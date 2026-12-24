@@ -6,7 +6,7 @@ using System.Text.Json;
 
 namespace Receiver.Core;
 
-public sealed record BeginRequest(string Folder, string Name, long Size, string Sha256, long ModifiedMs, BatchProgress? Batch = null);
+public sealed record BeginRequest(string Folder, string Name, long Size, string Sha256, long ModifiedMs, BatchProgress? Batch = null, PhotoDetails? Details = null);
 
 /// <summary>How far along the phone says the whole upload is. Bytes is zero when the sizes weren't known in advance.</summary>
 public sealed record BatchProgress(string Id, int Count, int Done, long Bytes, long DoneBytes);
@@ -62,7 +62,7 @@ public sealed class UploadStore
             .ToList();
     }
 
-    public int CountFiles(string fullPath) => Directory.EnumerateFiles(fullPath, "*", Visible).Count();
+    public int CountFiles(string fullPath) => Directory.EnumerateFiles(fullPath, "*", Visible).Count(f => !Sidecar.Is(f));
 
     public FolderInfo CreateFolder(string parent, string name)
     {
@@ -89,7 +89,11 @@ public sealed class UploadStore
 
         using var _ = await LockAsync(id, ct);
         if (await FindExistingAsync(dir, request, ct) is { } existing)
+        {
+            // The photo is here already, but a caption may have been added since.
+            WriteDetails(Path.Combine(dir, existing), request.Details);
             return new BeginResult("have", id, request.Size, existing);
+        }
 
         Directory.CreateDirectory(Work);
         try { File.SetAttributes(Work, File.GetAttributes(Work) | FileAttributes.Hidden); } catch { }
@@ -165,9 +169,17 @@ public sealed class UploadStore
             name = PathRules.Numbered(meta.Name, n);
             File.Move(part, Path.Combine(dir, name), overwrite: false);
         }
+        WriteDetails(Path.Combine(dir, name), meta.Details);
         File.Delete(MetaPath(id));
         FileSaved?.Invoke(new SavedFile(meta.Folder, name, meta.Size, DateTime.Now));
         return name;
+    }
+
+    /// <summary>The photo itself is safe by now, so trouble here must not make the iPhone send it again.</summary>
+    private static void WriteDetails(string photo, PhotoDetails? details)
+    {
+        try { Sidecar.Write(photo, details); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Console.Error.WriteLine($"Details not saved: {e.Message}"); }
     }
 
     private static async Task<string?> FindExistingAsync(string dir, BeginRequest r, CancellationToken ct)

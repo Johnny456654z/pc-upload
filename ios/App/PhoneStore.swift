@@ -143,6 +143,10 @@ actor PhoneStore {
             }
             id = request.placeholderForCreatedAsset?.localIdentifier
         }
+        // Added afterwards, so that trouble with a caption can never cost the photo itself.
+        if let id, let details = typed.compactMap({ $0.1.details }).first, let asset = PhotoLibrary.asset(id) {
+            try? await PHPhotoLibrary.shared().performChanges { details.apply(to: PHAssetChangeRequest(for: asset)) }
+        }
         return id
     }
 
