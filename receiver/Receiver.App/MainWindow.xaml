@@ -21,7 +21,7 @@
   <Grid Margin="24">
     <!-- First run -->
     <StackPanel x:Name="Welcome" VerticalAlignment="Center" MaxWidth="360" Visibility="Collapsed">
-      <Image Source="app.ico" Width="88" Height="88" Margin="0,0,0,20"/>
+      <Image Source="app.png" Width="88" Height="88" Margin="0,0,0,20"/>
       <TextBlock Text="Where should your photos go?" FontSize="24" FontWeight="SemiBold" TextAlignment="Center" TextWrapping="Wrap"/>
       <TextBlock Style="{StaticResource Quiet}" TextAlignment="Center" Margin="0,8,0,24"
                  Text="Pick one main folder. Folders inside it, like Vacation or Family, show up on your iPhone."/>
