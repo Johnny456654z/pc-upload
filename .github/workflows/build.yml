@@ -91,6 +91,7 @@ jobs:
         if: matrix.part == 'pc'
         run: |
           set -o pipefail
+          nohup xcrun simctl io "iPhone 17" recordVideo --codec h264 --force /tmp/shots/pc-upload.mp4 > /dev/null 2>&1 &
           cd ios && xcodebuild test-without-building -project PCUpload.xcodeproj -scheme PCUpload \
             -destination 'platform=iOS Simulator,name=iPhone 17' -derivedDataPath ../out \
             -parallel-testing-enabled NO -only-testing:UITests/UploadFlowTests/test1UploadFromApp 2>&1 | tee /tmp/shots/app-test.log | tail -40
@@ -109,6 +110,8 @@ jobs:
           B=$(xcrun simctl list devices available -j | python3 -c "import json,sys; print([d['udid'] for r in json.load(sys.stdin)['devices'].values() for d in r if d['name']=='iPhone Air'][-1])")
           xcrun simctl boot "$B" && xcrun simctl bootstatus "$B"
           FAILED=0
+          nohup xcrun simctl io "iPhone 17" recordVideo --codec h264 --force /tmp/shots/sending-phone.mp4 > /dev/null 2>&1 &
+          nohup xcrun simctl io "$B" recordVideo --codec h264 --force /tmp/shots/receiving-phone.mp4 > /dev/null 2>&1 &
           # Both phones are driven at once: this one answers the question and receives.
           xcodebuild test-without-building -xctestrun out/Build/Products/*.xctestrun -destination "platform=iOS Simulator,id=$B" \
             -derivedDataPath /tmp/second -parallel-testing-enabled NO -only-testing:UITests/UploadFlowTests/test0Receive > /tmp/shots/receiving-test.log 2>&1 &
@@ -118,6 +121,8 @@ jobs:
             -parallel-testing-enabled NO -only-testing:UITests/UploadFlowTests/test3SendToAnotherPhone 2>&1 | tee /tmp/shots/phone-test.log | tail -40) || FAILED=1
           touch /tmp/phone-done
           wait $RECEIVING || FAILED=1
+          pkill -INT -f recordVideo || true
+          sleep 3
           grep -E "error:|Test Case" /tmp/shots/receiving-test.log | cut -c1-300 || true
           python3 tests/simulator_media.py check /tmp/media "$HOME/Library/Developer/CoreSimulator/Devices/$B/data/Media/DCIM"
           xcrun simctl shutdown "$B"
@@ -125,6 +130,8 @@ jobs:
       - name: Dark mode picture
         if: always() && matrix.part == 'pc'
         run: |
+          pkill -INT -f recordVideo || true
+          sleep 3
           xcrun simctl ui "iPhone 17" appearance dark
           xcrun simctl launch --terminate-running-process "iPhone 17" com.pcupload.app && sleep 6
           xcrun simctl io "iPhone 17" screenshot /tmp/shots/11-dark.png

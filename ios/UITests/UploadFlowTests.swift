@@ -106,24 +106,31 @@ final class UploadFlowTests: XCTestCase {
         try shot("23-phone-done")
     }
 
+    /// Picks three pictures in Photos and shares them together.
     func test2ShareFromPhotos() throws {
         let photos = XCUIApplication(bundleIdentifier: "com.apple.mobileslideshow")
         photos.launch()
-        sleep(5)
-        try? shot("7-photos")
-        for label in ["Continue", "Not Now", "Get Started"] where photos.buttons[label].exists { photos.buttons[label].tap(); sleep(1) }
+        // "What's New" can take a while to slide in, and covers everything.
+        let news = photos.buttons["Continue"]
+        if news.waitForExistence(timeout: 20) { news.tap(); sleep(3) }
         if springboard.alerts.buttons["Don’t Allow"].waitForExistence(timeout: 5) { springboard.alerts.buttons["Don’t Allow"].tap(); sleep(1) }
+        try shot("7-photos")
+        photos.buttons["Select"].firstMatch.tap()
+        sleep(2)
         let pictures = photos.images.matching(NSPredicate(format: "label BEGINSWITH 'Photo'"))
         XCTAssertTrue(pictures.firstMatch.waitForExistence(timeout: 15), photos.debugDescription)
         // Some of the grid sits off screen or under the toolbars.
-        let middle = pictures.allElementsBoundByIndex.first { (250...600).contains($0.frame.midY) }
-        try XCTUnwrap(middle, photos.debugDescription).coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
-        sleep(2)
+        let visible = pictures.allElementsBoundByIndex.map(\.frame).filter { (250...600).contains($0.midY) }.prefix(3)
+        XCTAssertEqual(visible.count, 3)
+        let corner = photos.coordinate(withNormalizedOffset: .zero)
+        for frame in visible { corner.withOffset(CGVector(dx: frame.midX, dy: frame.midY)).tap() }
+        sleep(1)
+        try shot("8-selected")
         let share = photos.buttons["Share"].firstMatch
         XCTAssertTrue(share.waitForExistence(timeout: 10), photos.debugDescription)
         share.tap()
         sleep(3)
-        try shot("8-share-menu")
+        try shot("8b-share-menu")
         let ours = photos.cells["PC Upload"].firstMatch
         XCTAssertTrue(ours.waitForExistence(timeout: 10), photos.debugDescription)
         ours.tap()
@@ -136,7 +143,7 @@ final class UploadFlowTests: XCTestCase {
         sleep(1)
         try shot("9-share-folders")
         photos.buttons["Send to Family"].tap()
-        XCTAssertTrue(photos.staticTexts["1 sent to Family"].waitForExistence(timeout: 60), photos.debugDescription)
+        XCTAssertTrue(photos.staticTexts["3 sent to Family"].waitForExistence(timeout: 60), photos.debugDescription)
         try shot("10-share-done")
     }
 }
