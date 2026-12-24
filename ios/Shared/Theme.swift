@@ -25,6 +25,10 @@ extension View {
         if #available(iOS 26, *) { navigationSubtitle(text) } else { self }
     }
 
+    @ViewBuilder func barTitleHidden(_ hidden: Bool) -> some View {
+        if #available(iOS 18, *) { toolbar(removing: hidden ? .title : nil) } else { self }
+    }
+
     /// Before the glass, photos under the top bar need its usual background.
     @ViewBuilder func solidBarBeforeGlass() -> some View {
         if #available(iOS 26, *) { self } else { toolbarBackground(.visible, for: .navigationBar) }

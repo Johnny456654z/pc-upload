@@ -31,7 +31,7 @@ struct FolderScreen: View {
         content
             .navigationTitle(folder?.name ?? "PC")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar(removing: folder == nil ? .title : nil) // The PC's name is on the screen itself.
+            .barTitleHidden(folder == nil) // The PC's name is on the screen itself.
             .toolbar {
                 if listing != nil {
                     ToolbarItem(placement: .primaryAction) {
