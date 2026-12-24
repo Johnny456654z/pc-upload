@@ -12,7 +12,7 @@
   <ItemGroup>
     <Using Remove="System.Windows.Forms" />
     <Using Remove="System.Drawing" />
-    <Resource Include="app.ico;app.png" />
+    <Resource Include="app.ico;app.png;Chrome.ps" />
     <ProjectReference Include="../Receiver.Core/Receiver.Core.csproj" />
   </ItemGroup>
 </Project>
