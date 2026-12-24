@@ -68,6 +68,7 @@ struct FolderScreen: View {
                             }
                         }
                         .accessibilityElement(children: .combine)
+                        .padding(.bottom, 16) // The list's rounded corner would cut into the dot.
                         .plainRow()
                     }
                 }

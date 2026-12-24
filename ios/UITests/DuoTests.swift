@@ -44,6 +44,13 @@ final class DuoTests: XCTestCase {
                        "Found \(files.count) details files")
     }
 
+    /// On the Duo the tabs sit at the side of the screen and aren't a "tab bar" to the test.
+    private func openTab(_ name: String) {
+        let tab = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", name)).firstMatch
+        XCTAssertTrue(tab.waitForExistence(timeout: 20), app.debugDescription)
+        tab.tap()
+    }
+
     func testEveryScreen() throws {
         continueAfterFailure = false
         let caption = try addCaption()
@@ -71,10 +78,10 @@ final class DuoTests: XCTestCase {
         sleep(1)
         checkCaption(caption)
         pose("3-uploads")
-        app.tabBars.buttons["iPhones"].tap()
+        openTab("iPhones")
         sleep(1)
         pose("4-iphones")
-        app.tabBars.buttons["Settings"].tap()
+        openTab("Settings")
         sleep(1)
         pose("5-settings")
     }
