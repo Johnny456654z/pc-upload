@@ -1,3 +1,4 @@
+import AppIntents
 import SwiftUI
 
 struct SettingsView: View {
@@ -73,6 +74,13 @@ struct SettingsView: View {
                     Toggle("Keep screen on while uploading", isOn: $keepAwake)
                 } footer: {
                     Text("Big uploads are fastest with the app open and your iPhone charging.")
+                }
+
+                Section {
+                    ShortcutsLink().shortcutsLinkStyle(.automatic).frame(maxWidth: .infinity)
+                        .listRowBackground(Color.clear)
+                } footer: {
+                    Text("Use PC Upload in the Shortcuts app, for example to send new photos when you start charging.")
                 }
             }
             .navigationTitle("Settings")

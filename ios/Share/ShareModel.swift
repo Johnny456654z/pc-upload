@@ -1,6 +1,4 @@
-import AVFoundation
 import Foundation
-import ImageIO
 import Observation
 import UniformTypeIdentifiers
 
@@ -84,7 +82,7 @@ final class ShareModel {
         let file = try await Self.copyOut(provider)
         defer { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }
         let sender = FileSender(client: client, chunkSize: 4 * 1024 * 1024)
-        try await sender.send(file: file, name: file.lastPathComponent, folder: folder, date: await Self.dateTaken(file),
+        try await sender.send(file: file, name: file.lastPathComponent, folder: folder, date: await MediaDate.taken(file),
                               group: group, role: group == nil ? nil : isPhoto ? "photo" : "video") { value in
             Task { @MainActor in self.fraction = value }
         }
@@ -113,19 +111,5 @@ final class ShareModel {
                 } catch { continuation.resume(throwing: error) }
             }
         }
-    }
-
-    private static func dateTaken(_ file: URL) async -> Date? {
-        if let source = CGImageSourceCreateWithURL(file as CFURL, nil),
-           let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
-           let exif = properties[kCGImagePropertyExifDictionary] as? [CFString: Any],
-           let text = exif[kCGImagePropertyExifDateTimeOriginal] as? String {
-            let format = DateFormatter()
-            format.locale = Locale(identifier: "en_US_POSIX")
-            format.dateFormat = "yyyy:MM:dd HH:mm:ss"
-            return format.date(from: text)
-        }
-        guard let item = try? await AVURLAsset(url: file).load(.creationDate) else { return nil }
-        return try? await item.load(.dateValue)
     }
 }

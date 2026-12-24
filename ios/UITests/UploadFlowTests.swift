@@ -10,6 +10,24 @@ final class UploadFlowTests: XCTestCase {
         try XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: "/tmp/shots/\(name).png"))
     }
 
+    private let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+
+    /// Answers the Photos question the way a person would.
+    private func allowPhotos(wait: TimeInterval = 15) {
+        let allow = springboard.buttons["Allow Full Access"]
+        if allow.waitForExistence(timeout: wait) { allow.tap(); sleep(2) }
+    }
+
+    /// Prepares the second phone, which is then left on its Receive screen.
+    func test0AllowReceiving() throws {
+        app.launchArguments = ["--receive"]
+        app.launch()
+        allowPhotos(wait: 30)
+        let status = app.staticTexts["receiveStatus"]
+        let ready = expectation(for: NSPredicate(format: "label == 'Ready to receive'"), evaluatedWith: status)
+        wait(for: [ready], timeout: 20)
+    }
+
     func test1UploadFromApp() throws {
         app.launch()
         let tile = app.buttons["folder-Vacation"]
@@ -23,6 +41,7 @@ final class UploadFlowTests: XCTestCase {
         try shot("2-folder")
 
         add.tap()
+        allowPhotos()
         let all = app.buttons["selectAll"]
         XCTAssertTrue(all.waitForExistence(timeout: 20))
         sleep(2)
@@ -68,15 +87,45 @@ final class UploadFlowTests: XCTestCase {
         try shot("23-phone-done")
     }
 
+    /// One new photo has been added since the first test, so exactly that one should go.
+    func test4Shortcut() throws {
+        let shortcuts = XCUIApplication(bundleIdentifier: "com.apple.shortcuts")
+        shortcuts.launch()
+        sleep(4)
+        for label in ["Continue", "Not Now", "Get Started"] where shortcuts.buttons[label].exists { shortcuts.buttons[label].tap(); sleep(1) }
+        try shot("30-shortcuts")
+        let named = NSPredicate(format: "label CONTAINS 'Send New Photos'")
+        if !shortcuts.descendants(matching: .any).matching(named).firstMatch.exists, shortcuts.staticTexts["PC Upload"].firstMatch.exists {
+            shortcuts.staticTexts["PC Upload"].firstMatch.tap()
+            sleep(2)
+        }
+        let action = shortcuts.descendants(matching: .any).matching(named).firstMatch
+        XCTAssertTrue(action.waitForExistence(timeout: 15), shortcuts.debugDescription)
+        action.tap()
+        sleep(6)
+        try shot("31-shortcut-asks")
+        let inPrompt = [springboard, shortcuts, app].compactMap { host -> XCUIElement? in
+            let work = host.descendants(matching: .any).matching(NSPredicate(format: "label == 'Work'")).firstMatch
+            return work.exists ? work : nil
+        }.first
+        guard let work = inPrompt else { return XCTFail("The folder list never appeared\n" + springboard.debugDescription) }
+        work.tap()
+        sleep(12)
+        try shot("32-shortcut-sent")
+    }
+
     func test2ShareFromPhotos() throws {
         let photos = XCUIApplication(bundleIdentifier: "com.apple.mobileslideshow")
         photos.launch()
         sleep(5)
         try? shot("7-photos")
         for label in ["Continue", "Not Now", "Get Started"] where photos.buttons[label].exists { photos.buttons[label].tap(); sleep(1) }
-        let photo = photos.images.matching(NSPredicate(format: "label BEGINSWITH 'Photo'")).firstMatch
-        XCTAssertTrue(photo.waitForExistence(timeout: 15), photos.debugDescription)
-        photo.tap()
+        if springboard.alerts.buttons["Don’t Allow"].waitForExistence(timeout: 5) { springboard.alerts.buttons["Don’t Allow"].tap(); sleep(1) }
+        let pictures = photos.images.matching(NSPredicate(format: "label BEGINSWITH 'Photo'"))
+        XCTAssertTrue(pictures.firstMatch.waitForExistence(timeout: 15), photos.debugDescription)
+        // Some of the grid sits off screen or under the toolbars.
+        let middle = pictures.allElementsBoundByIndex.first { (250...600).contains($0.frame.midY) }
+        try XCTUnwrap(middle, photos.debugDescription).coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         sleep(2)
         let share = photos.buttons["Share"].firstMatch
         XCTAssertTrue(share.waitForExistence(timeout: 10), photos.debugDescription)
