@@ -33,6 +33,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: brew install --quiet xcodegen
+      # Xcode 26 ships the compiler for the chrome shader separately.
+      - run: xcrun metal --version || xcodebuild -downloadComponent MetalToolchain
       - name: Build
         run: |
           set -o pipefail
@@ -69,6 +71,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: brew install --quiet xcodegen
+      # Xcode 26 ships the compiler for the chrome shader separately.
+      - run: xcrun metal --version || xcodebuild -downloadComponent MetalToolchain
       - name: Build
         run: |
           set -o pipefail

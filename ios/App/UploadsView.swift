@@ -7,33 +7,31 @@ struct UploadsView: View {
 
     var body: some View {
         NavigationStack {
-            Group {
-                if engine.batches.isEmpty {
-                    ContentUnavailableView {
-                        Label("No uploads yet", systemImage: "arrow.up.circle")
-                    } description: {
-                        Text("Pick a folder on your PC, or another iPhone, and add some photos. Progress shows up here.")
-                    } actions: {
-                        Button("Choose a folder") { model.tab = .folders }.mainAction()
-                    }
-                } else {
-                    ScrollView {
-                        VStack(spacing: 14) {
-                            if let current = engine.current {
-                                CurrentUpload(batch: current)
-                                ForEach(engine.batches.filter { !$0.isFinished && $0.id != current.id }) { QueuedBatch(batch: $0) }
-                            }
-                            ForEach(engine.batches.filter(\.isFinished).reversed()) { FinishedBatch(batch: $0) }
+            ScrollView {
+                VStack(spacing: 14) {
+                    if let current = engine.current {
+                        CurrentUpload(batch: current)
+                        ForEach(engine.batches.filter { !$0.isFinished && $0.id != current.id }) { QueuedBatch(batch: $0) }
+                    } else {
+                        LiveChrome(place: .uploads, drops: arrived, photo: lastSent).frame(height: 380).padding(.horizontal, -16)
+                        if let last = engine.batches.last {
+                            ScreenTitle(title: last.failed == 0 ? "All sent" : "\(last.done) of \(last.count) sent", detail: "To \(last.title)")
+                                .padding(.bottom, 14)
+                        } else {
+                            ScreenTitle(title: "No uploads yet", detail: "Pick a folder on your PC, or another iPhone, and add some photos.")
+                            Button("Choose a folder") { model.tab = .folders }.mainAction().padding(.top, 14)
                         }
-                        .padding(16)
                     }
+                    ForEach(engine.batches.filter(\.isFinished).reversed()) { FinishedBatch(batch: $0) }
                 }
+                .padding(.horizontal, 16).padding(.bottom, 20)
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(Color(.systemGroupedBackground))
-            .navigationTitle("Uploads")
+            .mainScreen(title: "Uploads")
         }
     }
+
+    private var arrived: Int { engine.batches.reduce(0) { $0 + $1.done } }
+    private var lastSent: String? { engine.batches.last?.items.last { $0.state == .done }?.assetID }
 }
 
 private struct CurrentUpload: View {
@@ -44,37 +42,38 @@ private struct CurrentUpload: View {
 
     var body: some View {
         VStack(spacing: 14) {
-            VStack(spacing: 18) {
+            VStack(spacing: 0) {
+                Text(batch.title).font(.title3.bold()).lineLimit(1).padding(.top, 14)
+                LiveChrome(place: .uploads, busy: engine.isWorking, drops: batch.done, photo: photo).frame(height: 380).padding(.horizontal, -16)
+                Text(engine.fraction(batch), format: .percent.precision(.fractionLength(0)))
+                    .font(.system(size: 84, weight: .bold)).monospacedDigit().tracking(-4)
+                    .lineLimit(1).minimumScaleFactor(0.6)
+                    .contentTransition(.numericText())
+                    .animation(.smooth, value: engine.fraction(batch))
+                    .accessibilityIdentifier("percent")
+                Text(status).foregroundStyle(Theme.quiet).multilineTextAlignment(.center).padding(.top, 6)
                 HStack(spacing: 12) {
-                    BatchBadge(batch: batch)
-                    VStack(alignment: .leading) {
-                        Text(batch.title).font(.headline)
-                        Text(status).font(.subheadline).foregroundStyle(.secondary)
-                    }
-                    Spacer()
+                    Button(engine.paused ? "Resume" : "Pause") { engine.paused ? engine.resume() : engine.pause() }.quietAction()
+                    Button("Cancel") { confirmingCancel = true }.quietAction()
                 }
-                ring
-                HStack {
-                    figure("\(batch.done) of \(batch.count)", "sent")
-                    figure(engine.sentBytes(batch).fileSize, "of \(batch.totalBytes.fileSize)")
-                    figure(engine.speed > 50_000 ? "\(Int64(engine.speed).fileSize)/s" : "–", timeLeft)
-                }
-                HStack(spacing: 12) {
-                    Button { engine.paused ? engine.resume() : engine.pause() } label: {
-                        Label(engine.paused ? "Resume" : "Pause", systemImage: engine.paused ? "play.fill" : "pause.fill").frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(.bordered).controlSize(.large).buttonBorderShape(.capsule)
-                    Button("Cancel", role: .destructive) { confirmingCancel = true }
-                        .buttonStyle(.bordered).controlSize(.large).buttonBorderShape(.capsule)
-                }
+                .padding(.top, 22)
             }
-            .card()
+            .padding(.bottom, 14)
 
             if let problem = engine.problem {
                 Label(problem, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange).card()
             }
             if !engine.active.isEmpty {
-                VStack(spacing: 14) { ForEach(engine.active) { ActiveRow(upload: $0) } }.card()
+                VStack(spacing: 14) {
+                    HStack {
+                        Text("\(engine.sentBytes(batch).fileSize) of \(batch.totalBytes.fileSize)")
+                        Spacer()
+                        if engine.speed > 50_000 { Text("\(Int64(engine.speed).fileSize)/s") }
+                    }
+                    .font(.caption).foregroundStyle(Theme.quiet).monospacedDigit()
+                    ForEach(engine.active) { ActiveRow(upload: $0) }
+                }
+                .card()
             }
         }
         .confirmationDialog("Stop this upload?", isPresented: $confirmingCancel, titleVisibility: .visible) {
@@ -85,46 +84,21 @@ private struct CurrentUpload: View {
         }
     }
 
-    private var ring: some View {
-        ZStack {
-            Circle().stroke(.quaternary, lineWidth: 16)
-            Circle()
-                .trim(from: 0, to: engine.fraction(batch))
-                .stroke(.tint, style: StrokeStyle(lineWidth: 16, lineCap: .round))
-                .rotationEffect(.degrees(-90))
-                .animation(.smooth, value: engine.fraction(batch))
-            Text(engine.fraction(batch), format: .percent.precision(.fractionLength(0)))
-                .font(.system(size: 46, weight: .bold, design: .rounded)).monospacedDigit()
-                .contentTransition(.numericText())
-        }
-        .frame(width: 190, height: 190)
-        .padding(8)
-        .accessibilityElement(children: .combine)
+    /// The photo on its way right now gives the metal its colours.
+    private var photo: String? {
+        let mine = engine.active.filter { $0.batch == batch.id }
+        return (mine.first { $0.phase == .sending } ?? mine.first)?.assetID ?? batch.items.last { $0.state == .done }?.assetID
     }
 
     private var status: String {
-        if engine.problem != nil { return "Stopped" }
-        if engine.paused { return "Paused" }
-        if let phone = batch.phone {
-            return engine.isReachable(batch) ? "Sending to iPhone" : "Waiting. Open Receive on \(phone.name)."
-        }
-        if !connection.isConnected { return "Waiting for your PC" }
-        return "Sending to your PC"
-    }
-
-    private var timeLeft: String {
-        guard let seconds = engine.secondsLeft(batch) else { return "speed" }
-        if seconds < 60 { return "under a minute left" }
-        return Duration.seconds(seconds).formatted(.units(allowed: [.hours, .minutes], width: .abbreviated)) + " left"
-    }
-
-    private func figure(_ value: String, _ label: String) -> some View {
-        VStack(spacing: 2) {
-            Text(value).font(.subheadline.weight(.semibold)).monospacedDigit().minimumScaleFactor(0.8)
-            Text(label).font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center)
-        }
-        .lineLimit(2)
-        .frame(maxWidth: .infinity)
+        let count = "\(batch.done) of \(batch.count) sent"
+        if engine.problem != nil { return "\(count), stopped" }
+        if engine.paused { return "\(count), paused" }
+        if let phone = batch.phone, !engine.isReachable(batch) { return "Waiting. Open Receive on \(phone.name)." }
+        if batch.phone == nil, !connection.isConnected { return "\(count), waiting for your PC" }
+        guard let seconds = engine.secondsLeft(batch) else { return count }
+        if seconds < 60 { return "\(count), under a minute left" }
+        return "\(count), about " + Duration.seconds(seconds).formatted(.units(allowed: [.hours, .minutes], width: .abbreviated)) + " left"
     }
 }
 
@@ -150,7 +124,7 @@ private struct ActiveRow: View {
 private struct BatchBadge: View {
     let batch: UploadBatch
     var body: some View {
-        if batch.phone == nil { FolderBadge(path: batch.folder) } else { PhoneBadge() }
+        if batch.phone == nil { FolderPicture(path: batch.folder) } else { SymbolTile(symbol: "iphone") }
     }
 }
 
@@ -167,7 +141,7 @@ private struct QueuedBatch: View {
             }
             Spacer()
             Button("Remove", systemImage: "xmark") { engine.remove(batch) }
-                .labelStyle(.iconOnly).buttonStyle(.bordered).buttonBorderShape(.circle)
+                .labelStyle(.iconOnly).buttonStyle(.bordered).buttonBorderShape(.circle).tint(.white)
         }
         .card()
     }
@@ -222,22 +196,24 @@ private struct FinishedBatch: View {
     }
 }
 
-private struct Thumbnail: View {
+struct Thumbnail: View {
     let assetID: String
+    var size: CGFloat = 44
+    var placeholder = Color(.tertiarySystemFill)
     @State private var image: UIImage?
 
     var body: some View {
-        Color(.tertiarySystemFill)
+        placeholder
             .overlay { if let image { Image(uiImage: image).resizable().scaledToFill() } }
-            .frame(width: 44, height: 44)
-            .clipShape(.rect(cornerRadius: 10, style: .continuous))
+            .frame(width: size, height: size)
+            .clipShape(.rect(cornerRadius: size * 0.29, style: .continuous))
             .accessibilityHidden(true)
             .task(id: assetID) {
                 guard let asset = PhotoLibrary.asset(assetID) else { return }
                 let options = PHImageRequestOptions()
                 options.isNetworkAccessAllowed = false
                 options.deliveryMode = .opportunistic
-                PHImageManager.default().requestImage(for: asset, targetSize: CGSize(width: 132, height: 132), contentMode: .aspectFill, options: options) { found, _ in
+                PHImageManager.default().requestImage(for: asset, targetSize: CGSize(width: size * 3, height: size * 3), contentMode: .aspectFill, options: options) { found, _ in
                     if let found { image = found }
                 }
             }

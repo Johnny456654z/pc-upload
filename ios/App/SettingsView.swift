@@ -13,9 +13,10 @@ struct SettingsView: View {
     var body: some View {
         NavigationStack {
             Form {
+              Group {
                 Section {
                     HStack(spacing: 14) {
-                        Image(systemName: "desktopcomputer").font(.title2).foregroundStyle(.tint).frame(width: 36)
+                        Image(systemName: "desktopcomputer").font(.title2).frame(width: 36)
                         VStack(alignment: .leading, spacing: 2) {
                             Text(connection.info?.name ?? "Your PC").font(.headline)
                             Text(status).font(.subheadline).foregroundStyle(.secondary)
@@ -33,7 +34,7 @@ struct SettingsView: View {
                 }
 
                 Section {
-                    Toggle("Find my PC automatically", isOn: $autoFind)
+                    Toggle("Find my PC automatically", isOn: $autoFind).tint(Color(white: 0.5))
                     if !autoFind {
                         LabeledContent("PC address") {
                             TextField("192.168.1.20", text: $address)
@@ -64,8 +65,8 @@ struct SettingsView: View {
                 }
 
                 Section {
-                    Toggle("Live Photo videos", isOn: $livePhotos)
-                    Toggle("Edited copies", isOn: $edits)
+                    Toggle("Live Photo videos", isOn: $livePhotos).tint(Color(white: 0.5))
+                    Toggle("Edited copies", isOn: $edits).tint(Color(white: 0.5))
                 } header: {
                     Text("What to send")
                 } footer: {
@@ -73,13 +74,17 @@ struct SettingsView: View {
                 }
 
                 Section {
-                    Toggle("Keep screen on while uploading", isOn: $keepAwake)
+                    Toggle("Keep screen on while uploading", isOn: $keepAwake).tint(Color(white: 0.5))
                 } footer: {
                     Text("Big uploads are fastest with the app open and your iPhone charging.")
                 }
-
+              }
+              .listRowBackground(Theme.surface)
             }
+            .scrollContentBackground(.hidden)
+            .background(.black)
             .navigationTitle("Settings")
+            .navigationBarTitleDisplayMode(.inline)
             .onAppear { remembered = Remembered.all }
             .onChange(of: autoFind) { test() }
             .onChange(of: livePhotos) { Task { await SizeIndex.shared.forget() } }

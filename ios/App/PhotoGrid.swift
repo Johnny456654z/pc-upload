@@ -22,6 +22,7 @@ final class PhotoGridController: UICollectionViewController {
     private let images = PHCachingImageManager()
     private var contentVersion = -1
     private var selectionVersion = -1
+    private var isChoosing = false
     private var thumbnail = CGSize(width: 300, height: 300)
 
     init(model: PickerModel) {
@@ -33,9 +34,9 @@ final class PhotoGridController: UICollectionViewController {
             let row = NSCollectionLayoutGroup.horizontal(
                 layoutSize: .init(widthDimension: .fractionalWidth(1), heightDimension: .fractionalWidth(share)),
                 repeatingSubitem: item, count: columns)
-            row.interItemSpacing = .fixed(2)
+            row.interItemSpacing = .fixed(6)
             let section = NSCollectionLayoutSection(group: row)
-            section.interGroupSpacing = 2
+            section.interGroupSpacing = 6
             return section
         })
     }
@@ -70,6 +71,16 @@ final class PhotoGridController: UICollectionViewController {
             collectionView.indexPathsForSelectedItems?.forEach { collectionView.deselectItem(at: $0, animated: false) }
             collectionView.indexPathsForVisibleItems.forEach(syncSelection)
         }
+        dimOthers()
+    }
+
+    /// Once something is chosen, everything else steps back.
+    private func dimOthers() {
+        let choosing = !model.selected.isEmpty
+        guard choosing != isChoosing else { return }
+        isChoosing = choosing
+        // Includes cells prepared just off screen.
+        for case let cell as PhotoCell in collectionView.subviews { cell.isChoosing = choosing }
     }
 
     /// The model owns the selection; cells catch up as they come on screen.
@@ -84,18 +95,24 @@ final class PhotoGridController: UICollectionViewController {
         let cell = view.dequeueReusableCell(withReuseIdentifier: "photo", for: path) as! PhotoCell
         let asset = model.assets[path.item]
         cell.show(asset, sent: model.wasSent(asset), images: images, size: thumbnail)
+        cell.isChoosing = isChoosing
         syncSelection(path)
         return cell
     }
 
-    override func collectionView(_ view: UICollectionView, didSelectItemAt path: IndexPath) { model.set(model.assets[path.item], selected: true) }
-    override func collectionView(_ view: UICollectionView, didDeselectItemAt path: IndexPath) { model.set(model.assets[path.item], selected: false) }
+    override func collectionView(_ view: UICollectionView, didSelectItemAt path: IndexPath) {
+        model.set(model.assets[path.item], selected: true)
+        dimOthers()
+    }
+    override func collectionView(_ view: UICollectionView, didDeselectItemAt path: IndexPath) {
+        model.set(model.assets[path.item], selected: false)
+        dimOthers()
+    }
     override func collectionView(_ view: UICollectionView, shouldBeginMultipleSelectionInteractionAt path: IndexPath) -> Bool { true }
 }
 
 private final class PhotoCell: UICollectionViewCell {
     private let photo = UIImageView()
-    private let shade = UIView()
     private let check = UIImageView()
     private let duration = UILabel()
     private let sentMark = UIImageView()
@@ -107,11 +124,13 @@ private final class PhotoCell: UICollectionViewCell {
         photo.contentMode = .scaleAspectFill
         photo.clipsToBounds = true
         photo.backgroundColor = .secondarySystemFill
-        shade.backgroundColor = UIColor.black.withAlphaComponent(0.35)
+        contentView.clipsToBounds = true
+        contentView.layer.cornerCurve = .continuous
         duration.font = .monospacedDigitSystemFont(ofSize: 13, weight: .semibold)
         duration.textColor = .white
         let symbols = UIImage.SymbolConfiguration(pointSize: 21, weight: .semibold)
-        check.preferredSymbolConfiguration = symbols
+        check.image = UIImage(systemName: "checkmark.circle.fill")?
+            .applyingSymbolConfiguration(symbols.applying(UIImage.SymbolConfiguration(paletteColors: [.black, .white])))
         sentMark.preferredSymbolConfiguration = .init(pointSize: 14, weight: .semibold)
         sentMark.image = UIImage(systemName: "desktopcomputer")
         sentMark.tintColor = .white
@@ -120,25 +139,23 @@ private final class PhotoCell: UICollectionViewCell {
             label.layer.shadowRadius = 2
             label.layer.shadowOffset = .zero
         }
-        for view in [photo, shade, duration, sentMark, check] {
+        for view in [photo, duration, sentMark, check] {
             view.translatesAutoresizingMaskIntoConstraints = false
             contentView.addSubview(view)
         }
-        for view in [photo, shade] {
-            NSLayoutConstraint.activate([
-                view.topAnchor.constraint(equalTo: contentView.topAnchor),
-                view.bottomAnchor.constraint(equalTo: contentView.bottomAnchor),
-                view.leadingAnchor.constraint(equalTo: contentView.leadingAnchor),
-                view.trailingAnchor.constraint(equalTo: contentView.trailingAnchor)
-            ])
-        }
         NSLayoutConstraint.activate([
-            check.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -6),
-            check.bottomAnchor.constraint(equalTo: contentView.bottomAnchor, constant: -6),
-            duration.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 6),
-            duration.bottomAnchor.constraint(equalTo: contentView.bottomAnchor, constant: -6),
-            sentMark.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 6),
-            sentMark.topAnchor.constraint(equalTo: contentView.topAnchor, constant: 6)
+            photo.topAnchor.constraint(equalTo: contentView.topAnchor),
+            photo.bottomAnchor.constraint(equalTo: contentView.bottomAnchor),
+            photo.leadingAnchor.constraint(equalTo: contentView.leadingAnchor),
+            photo.trailingAnchor.constraint(equalTo: contentView.trailingAnchor)
+        ])
+        NSLayoutConstraint.activate([
+            check.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -8),
+            check.bottomAnchor.constraint(equalTo: contentView.bottomAnchor, constant: -8),
+            duration.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 13),
+            duration.bottomAnchor.constraint(equalTo: contentView.bottomAnchor, constant: -10),
+            sentMark.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 13),
+            sentMark.topAnchor.constraint(equalTo: contentView.topAnchor, constant: 11)
         ])
         isAccessibilityElement = true
         updateSelection()
@@ -147,14 +164,13 @@ private final class PhotoCell: UICollectionViewCell {
     required init?(coder: NSCoder) { fatalError("Not used") }
 
     override var isSelected: Bool { didSet { updateSelection() } }
+    var isChoosing = false { didSet { updateSelection() } }
 
     private func updateSelection() {
-        shade.isHidden = !isSelected
-        check.image = UIImage(systemName: isSelected ? "checkmark.circle.fill" : "circle")?
-            .applyingSymbolConfiguration(isSelected
-                ? .init(paletteColors: [.white, UIColor(named: "AccentColor") ?? .systemGreen])
-                : .init(paletteColors: [.white]))
-        check.alpha = isSelected ? 1 : 0.8
+        // Chosen photos turn into rounded drops.
+        contentView.layer.cornerRadius = isSelected ? 34 : 10
+        photo.alpha = isChoosing && !isSelected ? 0.5 : 1
+        check.isHidden = !isSelected
         accessibilityTraits = isSelected ? [.button, .selected] : .button
     }
 

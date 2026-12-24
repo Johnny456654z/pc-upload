@@ -124,6 +124,8 @@ struct PickerView: View {
                     ProgressView()
                 }
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(.black)
             .navigationTitle(target.title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -156,6 +158,7 @@ struct PickerView: View {
                     .frame(maxHeight: .infinity)
             } else {
                 PhotoGrid(model: model, contentVersion: model.contentVersion, selectionVersion: model.selectionVersion)
+                    .padding(.horizontal, 10)
                     .ignoresSafeArea(edges: .bottom)
             }
         }
@@ -192,8 +195,8 @@ struct PickerView: View {
                 } else if model.selected.isEmpty {
                     Text("Tap photos, or drag across them")
                 } else {
-                    Text("\(target.phone == nil ? "Upload" : "Send") \(model.selected.count)").fontWeight(.semibold).monospacedDigit()
-                    Text(model.selectedBytes?.fileSize ?? "Working out the size").font(.caption).opacity(0.85)
+                    Text("Send \(model.selected.count)").monospacedDigit()
+                    Text(model.selectedBytes?.fileSize ?? "Working out the size").font(.caption).opacity(0.7)
                 }
             }
             .frame(maxWidth: .infinity, minHeight: 34)
@@ -201,7 +204,8 @@ struct PickerView: View {
         .mainAction()
         .disabled(model.selected.isEmpty || starting)
         .accessibilityIdentifier("upload")
-        .padding(.horizontal, 20).padding(.bottom, 10)
+        .padding(.horizontal, 16).padding(.bottom, 10).padding(.top, 30)
+        .background { LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .center).ignoresSafeArea() }
     }
 
     private var noAccess: some View {

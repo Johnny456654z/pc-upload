@@ -105,6 +105,8 @@ final class UploadEngine {
     private(set) var problem: String?
     private(set) var speed = 0.0
     private(set) var sent: [String: SentRecord] = [:]
+    /// The last photo sent to each folder, shown as that folder's picture.
+    private(set) var lastPhoto: [String: String] = [:]
 
     @ObservationIgnored let connection: PCConnection
     @ObservationIgnored let nearby: NearbyPhones
@@ -254,6 +256,12 @@ final class UploadEngine {
                 try await nearby.client(for: phone.id).save(group: item.id.uuidString, parts: export.pieces.count)
             } else {
                 sent[item.assetID] = SentRecord(date: started, complete: export.isComplete)
+                // Folders above it show it too.
+                var path = batch.folder
+                while !path.isEmpty {
+                    lastPhoto[path] = item.assetID
+                    path = path.split(separator: "/").dropLast().joined(separator: "/")
+                }
             }
             batch.finish(index, error: nil)
         } catch is CancellationError {
@@ -384,6 +392,10 @@ final class UploadEngine {
            let saved = try? decoder.decode([String: SentRecord].self, from: data) {
             sent = saved
         }
+        if let data = try? Data(contentsOf: folder.appending(path: "pictures.json")),
+           let saved = try? decoder.decode([String: String].self, from: data) {
+            lastPhoto = saved
+        }
         pump()
     }
 
@@ -403,5 +415,6 @@ final class UploadEngine {
         encoder.dateEncodingStrategy = .iso8601
         try? encoder.encode(batches.map(\.saved)).write(to: folder.appending(path: "queue.json"), options: .atomic)
         try? encoder.encode(sent).write(to: folder.appending(path: "sent.json"), options: .atomic)
+        try? encoder.encode(lastPhoto).write(to: folder.appending(path: "pictures.json"), options: .atomic)
     }
 }

@@ -57,12 +57,6 @@ final class UploadFlowTests: XCTestCase {
         try shot("1-folders")
 
         tile.tap()
-        let add = app.buttons["addMedia"]
-        XCTAssertTrue(add.waitForExistence(timeout: 10))
-        sleep(1)
-        try shot("2-folder")
-
-        add.tap()
         allowPhotos()
         let all = app.buttons["selectAll"]
         XCTAssertTrue(all.waitForExistence(timeout: 20))
@@ -72,7 +66,7 @@ final class UploadFlowTests: XCTestCase {
         try shot("3-picker")
 
         app.buttons["upload"].tap()
-        XCTAssertTrue(app.navigationBars["Uploads"].waitForExistence(timeout: 20))
+        XCTAssertTrue(app.staticTexts["percent"].waitForExistence(timeout: 20))
         try shot("4-uploading")
         XCTAssertTrue(app.images["batchDone"].waitForExistence(timeout: 180), "Upload never finished")
         sleep(1)
@@ -101,7 +95,7 @@ final class UploadFlowTests: XCTestCase {
         sleep(2)
         try shot("21-phone-picker")
         app.buttons["upload"].tap()
-        XCTAssertTrue(app.navigationBars["Uploads"].waitForExistence(timeout: 20))
+        XCTAssertTrue(app.staticTexts["percent"].waitForExistence(timeout: 20))
         try shot("22-phone-sending")
         // The PC upload from the first test is still listed, so wait until nothing is in progress.
         let pause = app.buttons["Pause"]

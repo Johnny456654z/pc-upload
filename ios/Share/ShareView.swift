@@ -20,7 +20,7 @@ struct ShareView: View {
                 }
             }
         }
-        .tint(Color(red: 0.07, green: 0.55, blue: 0.40))
+        .appStyle()
         .task {
             model.nearby.start()
             await model.connection.connect()
@@ -57,6 +57,7 @@ private struct FolderChooser: View {
                     }
                     if let problem { Text(problem).foregroundStyle(.orange) }
                 }
+                .scrollContentBackground(.hidden)
             } else if case .found(let candidates) = model.connection.state {
                 FoundPCs(connection: model.connection, candidates: candidates)
             } else if case .failed(let error) = model.connection.state {
@@ -69,6 +70,8 @@ private struct FolderChooser: View {
                 ProgressView("Looking for your PC")
             }
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(.black)
         .safeAreaInset(edge: .bottom) {
             if asking == nil, folders != nil || !phones.isEmpty {
                 Button { model.start() } label: {
@@ -114,7 +117,7 @@ private struct FolderChooser: View {
     private func phoneRow(_ phone: PhoneTarget) -> some View {
         Button { choose(phone) } label: {
             HStack(spacing: 12) {
-                Image(systemName: "iphone").font(.title3).foregroundStyle(.tint).frame(width: 36, height: 36)
+                SymbolTile(symbol: "iphone", size: 40)
                 Text(phone.name).foregroundStyle(Color.primary)
                 Spacer()
                 if model.phone == phone { Image(systemName: "checkmark").fontWeight(.semibold).foregroundStyle(.tint) }
@@ -131,7 +134,7 @@ private struct FolderChooser: View {
         HStack(spacing: 12) {
             Button { model.folder = folder.path; model.phone = nil } label: {
                 HStack(spacing: 12) {
-                    FolderBadge(path: folder.path, size: 36)
+                    SymbolTile(symbol: "folder.fill", size: 40)
                     Text(folder.name).foregroundStyle(Color.primary)
                     Spacer()
                     if isChosen(folder) { Image(systemName: "checkmark").fontWeight(.semibold).foregroundStyle(.tint) }
@@ -190,7 +193,7 @@ private struct SendingView: View {
                 Text(why).foregroundStyle(.secondary)
             default:
                 Text(model.progress, format: .percent.precision(.fractionLength(0)))
-                    .font(.system(size: 60, weight: .bold, design: .rounded)).monospacedDigit()
+                    .font(.system(size: 72, weight: .bold)).monospacedDigit()
                 ProgressView(value: model.progress)
                 Text("\(model.sent) of \(model.count) sent to \(model.destination)").font(.headline)
                 Text("Keep this open until it finishes.").foregroundStyle(.secondary)
@@ -204,5 +207,7 @@ private struct SendingView: View {
         }
         .multilineTextAlignment(.center)
         .padding(24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(.black)
     }
 }

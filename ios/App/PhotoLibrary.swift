@@ -16,6 +16,20 @@ struct ExportPlan {
 }
 
 enum PhotoLibrary {
+    /// A quick small picture from what's already on the iPhone.
+    static func smallImage(_ id: String) async -> UIImage? {
+        guard let asset = asset(id) else { return nil }
+        let options = PHImageRequestOptions()
+        options.isNetworkAccessAllowed = false
+        options.deliveryMode = .fastFormat // Answers exactly once.
+        options.resizeMode = .fast
+        return await withCheckedContinuation { done in
+            PHImageManager.default().requestImage(for: asset, targetSize: CGSize(width: 120, height: 120), contentMode: .aspectFill, options: options) { image, _ in
+                done.resume(returning: image)
+            }
+        }
+    }
+
     static func asset(_ id: String) -> PHAsset? {
         PHAsset.fetchAssets(withLocalIdentifiers: [id], options: nil).firstObject
     }

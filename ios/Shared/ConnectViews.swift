@@ -7,8 +7,7 @@ struct FoundPCs: View {
 
     var body: some View {
         VStack(spacing: 14) {
-            Spacer()
-            Image(systemName: "desktopcomputer").font(.system(size: 64)).foregroundStyle(.tint)
+            Spacer(minLength: 0)
             Text(candidates.count == 1 ? "Found your PC" : "Which one is your PC?").font(.title.bold())
             Text("Connect once and it's remembered.").foregroundStyle(.secondary)
             Spacer()
@@ -21,6 +20,7 @@ struct FoundPCs: View {
         .multilineTextAlignment(.center)
         .padding(24)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(.black)
     }
 }
 
@@ -35,13 +35,14 @@ struct AskingView: View {
             ProgressView().controlSize(.large).padding(.bottom, 8)
             Text("Choose Allow on \(candidate.peer.name)").font(.title2.bold())
             Text("It should show this same code.").foregroundStyle(.secondary)
-            Text(candidate.code).font(.system(size: 56, weight: .bold, design: .rounded)).monospacedDigit().kerning(6)
+            Text(candidate.code).font(.system(size: 56, weight: .bold, design: .default)).monospacedDigit().kerning(4)
                 .accessibilityIdentifier("code")
             Spacer()
-            Button("Cancel", action: cancel).padding(.bottom, 12)
+            Button("Cancel", action: cancel).quietAction()
         }
         .multilineTextAlignment(.center)
         .padding(24)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(.black)
     }
 }
