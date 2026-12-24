@@ -79,21 +79,46 @@
 
       <Border Grid.Row="3" Style="{StaticResource Card}">
         <Grid>
-          <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-          <Grid.RowDefinitions><RowDefinition/><RowDefinition/></Grid.RowDefinitions>
+          <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
           <StackPanel>
             <TextBlock Text="PC address" Style="{StaticResource Quiet}"/>
             <TextBlock x:Name="AddressText" FontWeight="SemiBold" TextWrapping="Wrap"/>
           </StackPanel>
           <StackPanel Grid.Row="1" Margin="0,12,0,0">
-            <TextBlock Text="Secret key" Style="{StaticResource Quiet}"/>
-            <TextBlock x:Name="KeyText" FontWeight="SemiBold"/>
+            <TextBlock Text="Allowed iPhones" Style="{StaticResource Quiet}"/>
+            <TextBlock x:Name="NoDevices" Text="None yet. Open PC Upload on your iPhone and tap Connect." TextWrapping="Wrap"/>
+            <ItemsControl x:Name="Devices">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate>
+                  <DockPanel Margin="0,4,0,0">
+                    <Button DockPanel.Dock="Right" Content="Remove" Click="RemoveDevice" Padding="10,4"/>
+                    <TextBlock Text="{Binding Name}" FontWeight="SemiBold" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                  </DockPanel>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
           </StackPanel>
-          <Button x:Name="ShowKey" Grid.Row="1" Grid.Column="1" Content="Show" VerticalAlignment="Bottom" Click="ToggleKey"/>
         </Grid>
       </Border>
 
       <CheckBox x:Name="AutoStart" Grid.Row="4" Content="Start with Windows" Click="ToggleAutoStart"/>
+    </Grid>
+
+    <!-- An iPhone is asking to be allowed -->
+    <Grid x:Name="Question" Visibility="Collapsed" Margin="-24" Background="#B3000000">
+      <Border Background="{DynamicResource SolidBackgroundFillColorBaseBrush}" BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
+              BorderThickness="1" CornerRadius="12" Padding="28" MaxWidth="380" VerticalAlignment="Center" Margin="24">
+        <StackPanel>
+          <TextBlock x:Name="QuestionTitle" FontSize="22" FontWeight="SemiBold" TextAlignment="Center" TextWrapping="Wrap"/>
+          <TextBlock Style="{StaticResource Quiet}" TextAlignment="Center" Margin="0,8,0,16"
+                     Text="Check that your iPhone shows this same code. You only need to do this once."/>
+          <TextBlock x:Name="QuestionCode" FontSize="40" FontWeight="Bold" TextAlignment="Center" Margin="0,0,0,20"/>
+          <UniformGrid Columns="2">
+            <Button Content="Don't allow" Click="RefuseDevice" HorizontalAlignment="Stretch" Margin="0,0,6,0" Padding="0,9"/>
+            <Button Content="Allow" Click="AllowDevice" Style="{DynamicResource AccentButtonStyle}" HorizontalAlignment="Stretch" Margin="6,0,0,0" Padding="0,9"/>
+          </UniformGrid>
+        </StackPanel>
+      </Border>
     </Grid>
   </Grid>
 </Window>

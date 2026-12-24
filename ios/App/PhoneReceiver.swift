@@ -11,13 +11,22 @@ final class PhoneReceiver {
     enum State: Equatable { case off, starting, ready, failed(String), noPhotoAccess }
 
     static let port = 47801
+    /// Another iPhone asking to be allowed.
+    struct Question: Equatable {
+        var peer: Peer
+        var code: String
+    }
+
     private(set) var state = State.off
+    private(set) var question: Question?
     private(set) var saved = 0
     private(set) var bytes: Int64 = 0
     private(set) var lastArrival: Date?
 
     @ObservationIgnored private var listener: NWListener?
     @ObservationIgnored private var refresher: Task<Void, Never>?
+    @ObservationIgnored private var patience: Task<Void, Never>?
+    @ObservationIgnored private var refused: (id: String, at: Date)?
     @ObservationIgnored private let store = PhoneStore()
 
     func start() async {
@@ -37,11 +46,14 @@ final class PhoneReceiver {
             listener.stateUpdateHandler = { [weak self] state in
                 MainActor.assumeIsolated { self?.changed(state) }
             }
-            let store = store, signer = Signer(key: AppConfig.key)
+            let store = store
             listener.newConnectionHandler = { [weak self] connection in
-                let peer = PeerConnection(connection, store: store, signer: signer) { event in
+                let peer = PeerConnection(connection, store: store, pair: { [weak self] body in
+                    guard let self else { throw ReceiveError(status: 500, message: "Receiving has stopped.") }
+                    return try await self.pair(body)
+                }, report: { [weak self] event in
                     Task { @MainActor in self?.note(event) }
-                }
+                })
                 Task.detached { await peer.serve() }
             }
             listener.start(queue: .main)
@@ -63,6 +75,7 @@ final class PhoneReceiver {
         refresher?.cancel()
         listener?.cancel()
         listener = nil
+        question = nil
         state = .off
     }
 
@@ -71,6 +84,37 @@ final class PhoneReceiver {
         guard state != .off else { return }
         stop()
         await start()
+    }
+
+    private func pair(_ body: PCClient.PairBody) throws -> PCClient.PairReply {
+        guard (try? Identity.signer(for: body.key)) != nil else { throw ReceiveError(status: 400, message: "The other iPhone needs the latest version.") }
+        let id = Identity.id(of: body.key)
+        func reply(_ state: String) -> PCClient.PairReply {
+            .init(state: state, id: Identity.id, name: AppConfig.deviceName, key: Identity.publicKey)
+        }
+        if Remembered.find(id) != nil { return reply("allowed") }
+        guard body.ask else { return reply("new") }
+        if let refused, refused.id == id, refused.at.timeIntervalSinceNow > -5 { return reply("refused") }
+        if let question, question.peer.id != id { return reply("waiting") } // One question at a time.
+        if question == nil {
+            let name = String(body.name.filter { !$0.isNewline }.prefix(40))
+            question = Question(peer: Peer(id: id, name: name.isEmpty ? "iPhone" : name, key: body.key),
+                                code: Identity.code(asker: body.key, answerer: Identity.publicKey))
+        }
+        // The other phone asks every second. If it stops, so does the question.
+        patience?.cancel()
+        patience = Task {
+            try? await Task.sleep(for: .seconds(6))
+            if !Task.isCancelled { question = nil }
+        }
+        return reply("waiting")
+    }
+
+    func answer(_ allow: Bool) {
+        guard let peer = question?.peer else { return }
+        if allow { Remembered.add(peer) } else { refused = (peer.id, .now) }
+        patience?.cancel()
+        question = nil
     }
 
     func resetCount() {
@@ -149,14 +193,15 @@ final class PeerConnection: @unchecked Sendable {
 
     private let connection: NWConnection
     private let store: PhoneStore
-    private let signer: Signer
+    private let pair: @Sendable (PCClient.PairBody) async throws -> PCClient.PairReply
     private let report: @Sendable (Event) -> Void
     private var buffer = Data()
 
-    init(_ connection: NWConnection, store: PhoneStore, signer: Signer, report: @escaping @Sendable (Event) -> Void) {
+    init(_ connection: NWConnection, store: PhoneStore,
+         pair: @escaping @Sendable (PCClient.PairBody) async throws -> PCClient.PairReply, report: @escaping @Sendable (Event) -> Void) {
         self.connection = connection
         self.store = store
-        self.signer = signer
+        self.pair = pair
         self.report = report
     }
 
@@ -178,9 +223,18 @@ final class PeerConnection: @unchecked Sendable {
     }
 
     private func answer(_ r: Request) async throws {
+        if r.method == "POST", r.path == "/v1/pair" {
+            guard r.length <= 4096, let body = try? JSONDecoder().decode(PCClient.PairBody.self, from: try await read(Int(r.length))) else {
+                throw ReceiveError(status: 400, message: "The request was unreadable.")
+            }
+            return try await reply(try await pair(body))
+        }
+        guard let peer = Remembered.find(r.headers["x-pu-device"] ?? ""), let signer = try? Identity.signer(for: peer.key) else {
+            throw ReceiveError(status: 401, message: "This iPhone hasn't been allowed yet.")
+        }
         let hash = r.headers["x-pu-body"] ?? "", time = r.headers["x-pu-time"] ?? ""
         guard signer.matches("\(r.method)\n\(r.target)\n\(time)\n\(hash)", r.headers["x-pu-sign"] ?? "") else {
-            throw ReceiveError(status: 401, message: "The secret key doesn't match.")
+            throw ReceiveError(status: 401, message: "This iPhone couldn't be recognized.")
         }
         let allowed: Double = r.target.contains("/chunk?") ? 172_800 : 900
         guard let sent = Double(time), abs(Date.now.timeIntervalSince1970 - sent) < allowed else {

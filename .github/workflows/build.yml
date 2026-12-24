@@ -1,7 +1,6 @@
 name: iPhone app
 
-# Started by hand only. Everything here is public, so the IPA is built without the secret key;
-# tools/add_key.py adds it afterwards on the PC.
+# Started by hand only.
 on:
   workflow_dispatch:
     inputs:
@@ -50,9 +49,6 @@ jobs:
           codesign --force --sign - --entitlements ios/App/App.entitlements "$APP"
           codesign -d --entitlements - "$EXT" 2>&1 | grep -q group.com.pcupload.app
           codesign -d --entitlements - "$APP" 2>&1 | grep -q group.com.pcupload.app
-          for p in "$APP" "$EXT"; do
-            [ -z "$(plutil -extract PUSecret raw "$p/Info.plist")" ] || { echo "::error::$p must not contain a key"; exit 1; }
-          done
           mkdir -p Payload && cp -R "$APP" Payload/ && zip -qry PCUpload.ipa Payload
           unzip -l PCUpload.ipa | tail -1
       - uses: actions/upload-artifact@v4
@@ -75,14 +71,14 @@ jobs:
           cd ios && xcodegen --quiet
           xcodebuild build-for-testing -project PCUpload.xcodeproj -scheme PCUpload \
             -destination 'platform=iOS Simulator,name=iPhone 17' -derivedDataPath ../out \
-            PU_SECRET=TEST-TEST-TEST-TEST-TEST PU_ADDRESS=127.0.0.1 -quiet
+            PU_ADDRESS=127.0.0.1 -quiet
       - name: Start the receiver and simulator
         run: |
           mkdir -p /tmp/shots /tmp/pc/{Vacation,Family,Work,"Screen recordings"}
           for i in $(seq 48); do echo $i > "/tmp/pc/Family/IMG_$i.txt"; done
           python3 tests/simulator_media.py make /tmp/media
           dotnet build receiver/Receiver.Cli -c Release -v q --nologo
-          nohup dotnet receiver/Receiver.Cli/bin/Release/net10.0/Receiver.Cli.dll /tmp/pc TEST-TEST-TEST-TEST-TEST 47800 > /tmp/shots/receiver.log 2>&1 &
+          nohup dotnet receiver/Receiver.Cli/bin/Release/net10.0/Receiver.Cli.dll /tmp/pc /tmp/allowed.json 47800 --allow > /tmp/shots/receiver.log 2>&1 &
           xcrun simctl boot "iPhone 17" && xcrun simctl bootstatus "iPhone 17"
           xcrun simctl addmedia booted /tmp/media/*.png
           xcrun simctl install booted out/Build/Products/Debug-iphonesimulator/PCUpload.app
@@ -117,16 +113,17 @@ jobs:
           set -o pipefail
           B=$(xcrun simctl list devices available -j | python3 -c "import json,sys; print([d['udid'] for r in json.load(sys.stdin)['devices'].values() for d in r if d['name']=='iPhone Air'][-1])")
           xcrun simctl boot "$B" && xcrun simctl bootstatus "$B"
-          (cd ios && xcodebuild test-without-building -project PCUpload.xcodeproj -scheme PCUpload \
-            -destination "platform=iOS Simulator,id=$B" -derivedDataPath ../out \
-            -parallel-testing-enabled NO -only-testing:UITests/UploadFlowTests/test0AllowReceiving 2>&1 | tee /tmp/shots/allow-test.log | tail -20)
-          xcrun simctl launch --terminate-running-process "$B" com.pcupload.app --receive
-          sleep 5 && xcrun simctl io "$B" screenshot /tmp/shots/19-receive-ready.png
           FAILED=0
+          # Both phones are driven at once: this one answers the question and receives.
+          xcodebuild test-without-building -xctestrun out/Build/Products/*.xctestrun -destination "platform=iOS Simulator,id=$B" \
+            -derivedDataPath /tmp/second -parallel-testing-enabled NO -only-testing:UITests/UploadFlowTests/test0Receive > /tmp/shots/receiving-test.log 2>&1 &
+          RECEIVING=$!
           (cd ios && xcodebuild test-without-building -project PCUpload.xcodeproj -scheme PCUpload \
             -destination 'platform=iOS Simulator,name=iPhone 17' -derivedDataPath ../out \
             -parallel-testing-enabled NO -only-testing:UITests/UploadFlowTests/test3SendToAnotherPhone 2>&1 | tee /tmp/shots/phone-test.log | tail -40) || FAILED=1
-          xcrun simctl io "$B" screenshot /tmp/shots/24-receive-done.png
+          touch /tmp/phone-done
+          wait $RECEIVING || FAILED=1
+          grep -E "error:|Test Case" /tmp/shots/receiving-test.log | cut -c1-300 || true
           python3 tests/simulator_media.py check /tmp/media "$HOME/Library/Developer/CoreSimulator/Devices/$B/data/Media/DCIM"
           xcrun simctl shutdown "$B"
           exit $FAILED

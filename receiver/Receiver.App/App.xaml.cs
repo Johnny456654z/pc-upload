@@ -32,6 +32,7 @@ public partial class App : Application
             Icon = new System.Drawing.Icon(icon), Text = "PC Upload Receiver", Visible = true, ContextMenuStrip = menu
         };
         _tray.MouseClick += (_, a) => { if (a.Button == Forms.MouseButtons.Left) ShowWindow(); };
+        _window.NeedsAttention += ShowWindow;
         _window.HiddenToTray += () => _tray.ShowBalloonTip(3000, "Still receiving",
             "The receiver keeps running here. Right-click the icon to quit.", Forms.ToolTipIcon.None);
 

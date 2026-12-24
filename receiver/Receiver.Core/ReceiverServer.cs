@@ -11,12 +11,11 @@ using Microsoft.Extensions.Logging;
 
 namespace Receiver.Core;
 
-public sealed record ReceiverOptions(string MainFolder, string Key, int Port, string PcName);
+public sealed record ReceiverOptions(string MainFolder, int Port, string PcName);
 
 /// <summary>
-/// The HTTP side. Each request is signed with the secret key:
-/// HMAC-SHA256(key, METHOD \n target \n unixSeconds \n sha256(body)).
-/// The key itself never crosses the network.
+/// The HTTP side. Apart from asking to be allowed, every request names its iPhone and is signed:
+/// HMAC-SHA256(shared key, METHOD \n target \n unixSeconds \n sha256(body)).
 /// </summary>
 public sealed class ReceiverServer : IAsyncDisposable
 {
@@ -24,15 +23,14 @@ public sealed class ReceiverServer : IAsyncDisposable
     private const long MaxJson = 64 * 1024;
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     private readonly ReceiverOptions _options;
-    private readonly byte[] _key;
+    private readonly PairingBook _book;
     private WebApplication? _app;
     private long _lastSeenTicks;
 
-    public ReceiverServer(ReceiverOptions options)
+    public ReceiverServer(ReceiverOptions options, PairingBook book)
     {
-        if (string.IsNullOrWhiteSpace(options.Key)) throw new ArgumentException("A secret key is required.");
         _options = options;
-        _key = Encoding.UTF8.GetBytes(NormalizeKey(options.Key));
+        _book = book;
         Store = new UploadStore(options.MainFolder);
     }
 
@@ -40,16 +38,6 @@ public sealed class ReceiverServer : IAsyncDisposable
 
     /// <summary>When a correctly signed request last arrived, or null if none has yet.</summary>
     public DateTime? LastSeen => Interlocked.Read(ref _lastSeenTicks) is > 0 and var t ? new DateTime(t, DateTimeKind.Utc) : null;
-
-    public static string NormalizeKey(string key) =>
-        new(key.Where(char.IsAsciiLetterOrDigit).Select(char.ToUpperInvariant).ToArray());
-
-    public static string NewKey()
-    {
-        const string alphabet = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
-        var c = RandomNumberGenerator.GetItems<char>(alphabet, 20);
-        return string.Join('-', Enumerable.Range(0, 5).Select(i => new string(c, i * 4, 4)));
-    }
 
     public async Task StartAsync()
     {
@@ -71,7 +59,13 @@ public sealed class ReceiverServer : IAsyncDisposable
     {
         try
         {
-            var bodyHash = Authorize(c.Request);
+            if (c.Request.Method == "POST" && c.Request.Path == "/v1/pair")
+            {
+                var ask = await ReadJson<PairBody>(c, null);
+                await Reply(c, _book.Handle(ask.Name, ask.Key, ask.Ask, _options.PcName));
+                return;
+            }
+            var (bodyHash, key) = Authorize(c.Request);
             Interlocked.Exchange(ref _lastSeenTicks, DateTime.UtcNow.Ticks);
             var ct = c.RequestAborted;
             var path = c.Request.Path.Value ?? "";
@@ -85,7 +79,7 @@ public sealed class ReceiverServer : IAsyncDisposable
                         mainFolder = MainFolderName(),
                         freeBytes = Store.FreeBytes(),
                         version = 1,
-                        proof = Sign($"hello\n{nonce}")
+                        proof = Sign(key, $"hello\n{nonce}")
                     });
                     return;
                 case ("POST", "/v1/folders/list"):
@@ -137,33 +131,35 @@ public sealed class ReceiverServer : IAsyncDisposable
         return name.Length > 0 ? name : Store.MainFolder;
     }
 
-    private string Sign(string text) =>
-        Convert.ToHexStringLower(HMACSHA256.HashData(_key, Encoding.UTF8.GetBytes(text)));
+    private static string Sign(byte[] key, string text) =>
+        Convert.ToHexStringLower(HMACSHA256.HashData(key, Encoding.UTF8.GetBytes(text)));
 
-    private string Authorize(HttpRequest r)
+    private (string BodyHash, byte[] Key) Authorize(HttpRequest r)
     {
+        var key = _book.SharedKey(r.Headers["X-PU-Device"].ToString())
+                  ?? throw new ReceiverException(401, "This iPhone hasn't been allowed on the PC.");
         var time = r.Headers["X-PU-Time"].ToString();
         var body = r.Headers["X-PU-Body"].ToString();
         var sign = r.Headers["X-PU-Sign"].ToString();
         var target = r.HttpContext.Features.Get<IHttpRequestFeature>()!.RawTarget;
-        var expected = Sign($"{r.Method}\n{target}\n{time}\n{body}");
+        var expected = Sign(key, $"{r.Method}\n{target}\n{time}\n{body}");
         if (!CryptographicOperations.FixedTimeEquals(Encoding.ASCII.GetBytes(expected), Encoding.UTF8.GetBytes(sign)))
-            throw new ReceiverException(401, "The secret key doesn't match the one on the PC.");
+            throw new ReceiverException(401, "This iPhone couldn't be recognized.");
         // Chunks may sit in the iPhone's background queue for a while; replaying one is harmless
         // because it only fits at the exact offset it was signed for.
         var allowed = target.Contains("/chunk?", StringComparison.Ordinal) ? 172_800 : 900;
         if (!long.TryParse(time, out var t) || Math.Abs(DateTimeOffset.UtcNow.ToUnixTimeSeconds() - t) > allowed)
             throw new ReceiverException(403, "The clocks on the iPhone and PC don't match. Set both to automatic time.");
-        return body;
+        return (body, key);
     }
 
-    private static async Task<T> ReadJson<T>(HttpContext c, string expectedSha)
+    private static async Task<T> ReadJson<T>(HttpContext c, string? expectedSha)
     {
         if (c.Request.ContentLength is null or > MaxJson) throw new ReceiverException(413, "Request too large.");
         using var ms = new MemoryStream();
         await c.Request.Body.CopyToAsync(ms, c.RequestAborted);
         var bytes = ms.ToArray();
-        if (!Convert.ToHexStringLower(SHA256.HashData(bytes)).Equals(expectedSha, StringComparison.OrdinalIgnoreCase))
+        if (expectedSha is not null && !Convert.ToHexStringLower(SHA256.HashData(bytes)).Equals(expectedSha, StringComparison.OrdinalIgnoreCase))
             throw new ReceiverException(401, "The request was changed on the way.");
         return JsonSerializer.Deserialize<T>(bytes, Json) ?? throw new ReceiverException(400, "Empty request.");
     }
@@ -186,6 +182,7 @@ public sealed class ReceiverServer : IAsyncDisposable
         _app = null;
     }
 
+    private sealed record PairBody(string? Name, string? Key, bool Ask);
     private sealed record PathBody(string Path);
     private sealed record CreateBody(string Parent, string Name);
 }

@@ -8,3 +8,4 @@ receiver.json
 secret-key.txt
 mockup.html
 __pycache__/
+allowed-iphones.json

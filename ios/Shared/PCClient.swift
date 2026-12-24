@@ -23,14 +23,18 @@ struct FolderListing: Codable, Equatable {
 
 enum PCError: LocalizedError, Equatable {
     case offline
-    case wrongKey
+    case notAllowed
+    case refused
+    case noAnswer
     case localNetworkBlocked
     case server(status: Int, message: String)
 
     var errorDescription: String? {
         switch self {
         case .offline: "Can't reach your PC. Check that it's on, the receiver is open, and both devices are on the same Wi-Fi."
-        case .wrongKey: "The secret key doesn't match. Copy the key from the receiver window into Settings."
+        case .notAllowed: "This iPhone isn't on the other device's allowed list. Open PC Upload and connect again."
+        case .refused: "The request was turned down on the other device."
+        case .noAnswer: "Nobody chose Allow on the other device. Try again when you're next to it."
         case .localNetworkBlocked: "Local network access is off. Turn it on for PC Upload in the iPhone's Settings app."
         case .server(_, let message): message
         }
@@ -39,7 +43,7 @@ enum PCError: LocalizedError, Equatable {
     /// Problems that would hit every file, so the queue should stop rather than fail one by one.
     var stopsEverything: Bool {
         switch self {
-        case .wrongKey, .localNetworkBlocked: true
+        case .notAllowed, .refused, .noAnswer, .localNetworkBlocked: true
         case .server(let status, _): status == 403 || status == 500 || status == 507
         case .offline: false
         }
@@ -73,15 +77,15 @@ struct PCAddress: Hashable {
     var text: String { port == Self.defaultPort ? host : "\(host):\(port)" }
 }
 
-/// Talks to the receiver. Requests are signed with the secret key; the key is never sent.
+/// Talks to a PC or iPhone that has allowed this one. Every request is signed.
 final class PCClient: @unchecked Sendable {
     let address: PCAddress
     private let signer: Signer
     private let session: URLSession
 
-    init(address: PCAddress, key: String) {
+    init(address: PCAddress, peer: Peer) throws {
         self.address = address
-        signer = Signer(key: key)
+        signer = try Identity.signer(for: peer.key)
         let config = URLSessionConfiguration.ephemeral
         config.httpMaximumConnectionsPerHost = 6
         config.urlCache = nil
@@ -91,13 +95,48 @@ final class PCClient: @unchecked Sendable {
 
     deinit { session.finishTasksAndInvalidate() }
 
+    // MARK: Connecting for the first time
+
+    struct PairBody: Codable {
+        var name: String
+        var key: Data
+        var ask: Bool
+    }
+    struct PairReply: Codable {
+        /// "new", "waiting", "allowed" or "refused".
+        var state: String
+        var id: String
+        var name: String
+        var key: Data
+        var peer: Peer { Peer(id: id, name: name, key: key) }
+    }
+
+    /// Finds out who is at an address and, with `ask`, puts the question on its screen.
+    static func pair(_ address: PCAddress, ask: Bool) async throws -> PairReply {
+        var r = URLRequest(url: URL(string: "http://\(address.host):\(address.port)/v1/pair")!)
+        r.httpMethod = "POST"
+        r.timeoutInterval = 4
+        r.httpBody = try JSONEncoder().encode(PairBody(name: AppConfig.deviceName, key: Identity.publicKey, ask: ask))
+        do {
+            let (data, _) = try await URLSession.shared.data(for: r)
+            let reply = try JSONDecoder().decode(PairReply.self, from: data)
+            guard reply.id == Identity.id(of: reply.key) else { throw PCError.notAllowed }
+            return reply
+        } catch let error as URLError {
+            if error.code == .cancelled { throw CancellationError() }
+            throw PCError.offline
+        } catch is DecodingError {
+            throw PCError.server(status: 0, message: "The other device needs the latest version.")
+        }
+    }
+
     // MARK: Calls
 
     func hello(timeout: TimeInterval = 4) async throws -> PCInfo {
         let nonce = UUID().uuidString.replacingOccurrences(of: "-", with: "")
         let info: PCInfo = try await call("GET", "/v1/hello?n=\(nonce)", timeout: timeout)
-        // The reply must prove that this really is your PC before any photo is sent to it.
-        guard info.proof == sign("hello\n\(nonce)") else { throw PCError.wrongKey }
+        // The reply must prove that this really is the device you connected with before any photo is sent to it.
+        guard info.proof == sign("hello\n\(nonce)") else { throw PCError.notAllowed }
         return info
     }
 
@@ -180,6 +219,7 @@ final class PCClient: @unchecked Sendable {
         var r = URLRequest(url: URL(string: "http://\(address.host):\(address.port)\(target)")!)
         let time = String(Int(Date().timeIntervalSince1970))
         r.httpMethod = method
+        r.setValue(Identity.id, forHTTPHeaderField: "X-PU-Device")
         r.setValue(time, forHTTPHeaderField: "X-PU-Time")
         r.setValue(bodyHash, forHTTPHeaderField: "X-PU-Body")
         r.setValue(sign("\(method)\n\(target)\n\(time)\n\(bodyHash)"), forHTTPHeaderField: "X-PU-Sign")
@@ -196,7 +236,7 @@ final class PCClient: @unchecked Sendable {
         }
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         guard status == 200 else {
-            if status == 401 { throw PCError.wrongKey }
+            if status == 401 { throw PCError.notAllowed }
             let message = (try? JSONDecoder().decode(Failure.self, from: data))?.error
             throw PCError.server(status: status, message: message ?? "The PC couldn't do that (error \(status)).")
         }

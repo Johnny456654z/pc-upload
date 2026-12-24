@@ -1,4 +1,3 @@
-import CryptoKit
 import Foundation
 import Network
 import Observation
@@ -7,27 +6,6 @@ import Observation
 struct PhoneTarget: Codable, Hashable, Identifiable {
     var id: String
     var name: String
-}
-
-/// Signs and checks requests with the secret key.
-struct Signer: Sendable {
-    private let key: SymmetricKey
-
-    init(key: String) {
-        let clean = key.uppercased().filter { $0.isASCII && ($0.isLetter || $0.isNumber) }
-        self.key = SymmetricKey(data: Data(clean.utf8))
-    }
-
-    func sign(_ text: String) -> String {
-        PCClient.hex(HMAC<SHA256>.authenticationCode(for: Data(text.utf8), using: key))
-    }
-
-    func matches(_ text: String, _ signature: String) -> Bool {
-        let digits = Array(signature.utf8)
-        guard digits.count == 64 else { return false }
-        let bytes = stride(from: 0, to: 64, by: 2).compactMap { UInt8(String(decoding: digits[$0..<$0 + 2], as: UTF8.self), radix: 16) }
-        return HMAC<SHA256>.isValidAuthenticationCode(Data(bytes), authenticating: Data(text.utf8), using: key)
-    }
 }
 
 /// Keeps a live list of iPhones on this Wi-Fi that have Receive open.
@@ -39,6 +17,8 @@ final class NearbyPhones {
     }
 
     private(set) var phones: [PhoneTarget] = []
+    /// The phone we're waiting on for a tap on Allow.
+    private(set) var asking: Candidate?
     @ObservationIgnored var onChange: (() -> Void)?
     @ObservationIgnored private var records: [Record] = []
     @ObservationIgnored private var quietUntil: [String: Date] = [:]
@@ -70,14 +50,30 @@ final class NearbyPhones {
 
     func isNearby(_ id: String) -> Bool { phones.contains { $0.id == id } }
 
-    /// A client for a phone that has proved it knows the key.
+    /// A client for a phone that has already allowed this one.
     func client(for id: String) async throws -> PCClient {
         guard let record = records.first(where: { $0.phone.id == id }) else { throw PCError.offline }
         if let known = clients[id], known.address == record.address { return known }
-        let client = PCClient(address: record.address, key: AppConfig.key)
+        let reply = try await PCClient.pair(record.address, ask: false)
+        guard reply.id == id else { throw PCError.offline }
+        guard reply.state == "allowed", let peer = Remembered.find(id) else { throw PCError.notAllowed }
+        let client = try PCClient(address: record.address, peer: peer)
         _ = try await client.hello()
         clients[id] = client
         return client
+    }
+
+    /// Makes sure both phones have allowed each other, asking the first time.
+    func connect(to id: String) async throws {
+        do { _ = try await client(for: id) } catch PCError.notAllowed {
+            guard let record = records.first(where: { $0.phone.id == id }) else { throw PCError.offline }
+            let candidate = Candidate(peer: try await PCClient.pair(record.address, ask: false).peer, address: record.address)
+            guard candidate.id == id else { throw PCError.offline }
+            asking = candidate
+            defer { asking = nil }
+            try await candidate.ask()
+            _ = try await client(for: id)
+        }
     }
 
     /// Bonjour can list a phone for a while after it has gone. Leave it alone briefly, then look again.

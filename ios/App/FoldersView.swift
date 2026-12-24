@@ -233,9 +233,13 @@ struct NotConnected: View {
 
     var body: some View {
         Group {
-            if case .failed(let problem) = connection.state {
+            if case .found(let candidates) = connection.state {
+                FoundPCs(connection: connection, candidates: candidates)
+            } else if case .asking(let candidate) = connection.state {
+                AskingView(candidate: candidate, cancel: connection.stopAsking)
+            } else if case .failed(let problem) = connection.state {
                 ContentUnavailableView {
-                    Label(title(problem), systemImage: problem == .wrongKey ? "key.slash" : "wifi.exclamationmark")
+                    Label(title(problem), systemImage: problem == .refused ? "hand.raised" : "wifi.exclamationmark")
                 } description: {
                     Text(problem.localizedDescription)
                 } actions: {
@@ -260,7 +264,9 @@ struct NotConnected: View {
 
     private func title(_ problem: PCError) -> String {
         switch problem {
-        case .wrongKey: "The key doesn't match"
+        case .refused: "Not allowed"
+        case .noAnswer: "No answer from your PC"
+        case .notAllowed: "Connect again"
         case .localNetworkBlocked: "Local network is off"
         default: "PC not found"
         }

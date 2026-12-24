@@ -15,12 +15,6 @@ enum AppConfig {
         return .standard
     }()
 
-    static var builtInKey: String { info("PUSecret") }
-
-    static var key: String {
-        get { text("key") ?? builtInKey }
-        set { defaults.set(newValue, forKey: "key") }
-    }
     static var autoFind: Bool {
         get { defaults.object(forKey: "autoFind") as? Bool ?? true }
         set { defaults.set(newValue, forKey: "autoFind") }
@@ -39,12 +33,7 @@ enum AppConfig {
     }
 
     /// Tells iPhones apart, so this one never lists itself.
-    static var deviceID: String {
-        if let id = text("deviceID") { return id }
-        let id = UUID().uuidString
-        defaults.set(id, forKey: "deviceID")
-        return id
-    }
+    static var deviceID: String { Identity.id }
     static var deviceName: String {
         get { text("deviceName") ?? "iPhone \(deviceID.prefix(4))" }
         set { defaults.set(String(newValue.trimmingCharacters(in: .whitespaces).prefix(40)), forKey: "deviceName") }

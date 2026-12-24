@@ -18,18 +18,34 @@ final class UploadFlowTests: XCTestCase {
         if allow.waitForExistence(timeout: wait) { allow.tap(); sleep(2) }
     }
 
-    /// Prepares the second phone, which is then left on its Receive screen.
-    func test0AllowReceiving() throws {
+    /// The second phone. Runs at the same time as test3, which sends to it.
+    func test0Receive() throws {
         app.launchArguments = ["--receive"]
         app.launch()
         allowPhotos(wait: 30)
         let status = app.staticTexts["receiveStatus"]
         let ready = expectation(for: NSPredicate(format: "label == 'Ready to receive'"), evaluatedWith: status)
         wait(for: [ready], timeout: 20)
+        try shot("19-receive-ready")
+        let allow = app.alerts.buttons["Allow"]
+        XCTAssertTrue(allow.waitForExistence(timeout: 400), "The other phone never asked")
+        try shot("20-allow-phone")
+        allow.tap()
+        for _ in 0..<200 where !FileManager.default.fileExists(atPath: "/tmp/phone-done") { sleep(2) }
+        sleep(4)
+        try shot("24-receive-done")
+        XCTAssertTrue(status.label.hasSuffix("saved"), status.label)
     }
 
     func test1UploadFromApp() throws {
         app.launch()
+        // The first connection: tap Connect, then the PC allows it a few seconds later.
+        let connect = app.buttons["connect"].firstMatch
+        XCTAssertTrue(connect.waitForExistence(timeout: 30), app.debugDescription)
+        try shot("01-found-pc")
+        connect.tap()
+        XCTAssertTrue(app.staticTexts["code"].waitForExistence(timeout: 5))
+        try shot("02-waiting-for-allow")
         let tile = app.buttons["folder-Vacation"]
         XCTAssertTrue(tile.waitForExistence(timeout: 30), "Folders never loaded")
         try shot("1-folders")
@@ -61,16 +77,18 @@ final class UploadFlowTests: XCTestCase {
         try shot("6-settings")
     }
 
-    /// A second simulator is already showing the Receive screen.
+    /// Sends to the phone that test0 is running on.
     func test3SendToAnotherPhone() throws {
         app.launch()
         app.tabBars.buttons["iPhones"].tap()
         let phone = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'phone-'")).firstMatch
-        XCTAssertTrue(phone.waitForExistence(timeout: 40), app.debugDescription)
+        XCTAssertTrue(phone.waitForExistence(timeout: 300), app.debugDescription)
         try shot("20-phones")
         phone.tap()
+        XCTAssertTrue(app.staticTexts["code"].waitForExistence(timeout: 10), app.debugDescription)
+        try shot("20-phone-asking")
         let all = app.buttons["selectAll"]
-        XCTAssertTrue(all.waitForExistence(timeout: 20))
+        XCTAssertTrue(all.waitForExistence(timeout: 60))
         sleep(2)
         all.tap()
         sleep(2)
@@ -135,6 +153,9 @@ final class UploadFlowTests: XCTestCase {
         let ours = photos.cells["PC Upload"].firstMatch
         XCTAssertTrue(ours.waitForExistence(timeout: 10), photos.debugDescription)
         ours.tap()
+        // Without a shared app group the share sheet counts as its own device and asks once more.
+        let connect = photos.buttons["connect"].firstMatch
+        if connect.waitForExistence(timeout: 10) { connect.tap() }
         let family = photos.staticTexts["Family"].firstMatch
         XCTAssertTrue(family.waitForExistence(timeout: 30), photos.debugDescription)
         family.tap()

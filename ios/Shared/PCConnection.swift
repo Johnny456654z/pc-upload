@@ -7,6 +7,9 @@ import Observation
 final class PCConnection {
     enum State: Equatable {
         case searching
+        /// PCs that were found but never connected with.
+        case found([Candidate])
+        case asking(Candidate)
         case connected(PCInfo)
         case failed(PCError)
     }
@@ -14,6 +17,7 @@ final class PCConnection {
     private(set) var state: State = .searching
     private(set) var client: PCClient?
     @ObservationIgnored private var attempt: Task<Void, Never>?
+    @ObservationIgnored private var asking: Task<Void, Never>?
 
     var info: PCInfo? {
         if case .connected(let info) = state { return info }
@@ -23,8 +27,9 @@ final class PCConnection {
 
     /// Joins an attempt already under way instead of starting a second one.
     func connect() async {
+        if asking != nil { return }
         if let attempt { return await attempt.value }
-        if client == nil { state = .searching }
+        if case .found = state {} else if client == nil { state = .searching }
         let task = Task { await self.search() }
         attempt = task
         await task.value
@@ -34,6 +39,34 @@ final class PCConnection {
     func reconnect() async {
         client = nil
         await connect()
+    }
+
+    /// Puts the question on the PC's screen and waits for Allow.
+    func ask(_ candidate: Candidate) {
+        asking?.cancel()
+        state = .asking(candidate)
+        asking = Task {
+            do {
+                try await candidate.ask()
+                AppConfig.lastAddress = candidate.address.text
+                await attempt?.value
+                guard !Task.isCancelled else { return }
+                asking = nil
+                state = .searching
+                await connect()
+            } catch {
+                guard !Task.isCancelled else { return }
+                asking = nil
+                state = .failed(error as? PCError ?? .offline)
+            }
+        }
+    }
+
+    func stopAsking() {
+        asking?.cancel()
+        asking = nil
+        state = .searching
+        Task { await connect() }
     }
 
     /// Checks the PC is still there and updates its free space.
@@ -64,28 +97,35 @@ final class PCConnection {
     }
 
     private func search() async {
-        let key = AppConfig.key
         var problem = PCError.offline
+        var new: [Candidate] = []
         if AppConfig.autoFind {
             let known = PCAddress(AppConfig.lastAddress).map { [$0] } ?? []
-            if await tryAll(known, key: key, problem: &problem) { return }
+            if await tryAll(known, new: &new, problem: &problem) { return }
             let found = await Discovery.find(seconds: 4)
             if found.blocked { problem = .localNetworkBlocked }
-            if await tryAll(found.addresses.filter { !known.contains($0) }, key: key, problem: &problem) { return }
+            if await tryAll(found.addresses.filter { !known.contains($0) }, new: &new, problem: &problem) { return }
         } else {
             let manual = PCAddress(AppConfig.manualAddress).map { [$0] } ?? []
-            if await tryAll(manual, key: key, problem: &problem) { return }
+            if await tryAll(manual, new: &new, problem: &problem) { return }
         }
         client = nil
-        state = .failed(problem)
+        // Someone may have tapped Connect while this search was still running.
+        guard asking == nil else { return }
+        state = new.isEmpty ? .failed(problem) : .found(new)
     }
 
-    private func tryAll(_ addresses: [PCAddress], key: String, problem: inout PCError) async -> Bool {
+    private func tryAll(_ addresses: [PCAddress], new: inout [Candidate], problem: inout PCError) async -> Bool {
         for address in addresses {
-            let candidate = PCClient(address: address, key: key)
             do {
-                let info = try await candidate.hello()
-                client = candidate
+                let reply = try await PCClient.pair(address, ask: false)
+                guard reply.state == "allowed", let peer = Remembered.find(reply.id) else {
+                    if !new.contains(where: { $0.id == reply.id }) { new.append(Candidate(peer: reply.peer, address: address)) }
+                    continue
+                }
+                let found = try PCClient(address: address, peer: peer)
+                let info = try await found.hello()
+                client = found
                 state = .connected(info)
                 AppConfig.lastAddress = address.text
                 return true

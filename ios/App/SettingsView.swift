@@ -5,8 +5,7 @@ struct SettingsView: View {
     @Environment(PCConnection.self) private var connection
     @State private var autoFind = AppConfig.autoFind
     @State private var address = AppConfig.manualAddress
-    @State private var key = AppConfig.key
-    @State private var showKey = false
+    @State private var remembered = Remembered.all
     @State private var testing = false
     @AppStorage("livePhotos") private var livePhotos = true
     @AppStorage("edits") private var edits = true
@@ -44,21 +43,25 @@ struct SettingsView: View {
                                 .onSubmit(test)
                         }
                     }
-                    LabeledContent("Secret key") {
-                        HStack {
-                            Group {
-                                if showKey { TextField("Key", text: $key) } else { SecureField("Key", text: $key) }
-                            }
-                            .multilineTextAlignment(.trailing).autocorrectionDisabled()
-                            .textInputAutocapitalization(.characters).onSubmit(test)
-                            Button(showKey ? "Hide key" : "Show key", systemImage: showKey ? "eye.slash" : "eye") { showKey.toggle() }
-                                .labelStyle(.iconOnly).buttonStyle(.borderless)
-                        }
-                    }
                 } header: {
                     Text("Connection")
                 } footer: {
-                    Text("Both are shown in the receiver window on your PC. You only need them if you change PCs or it can't be found.")
+                    Text("If your PC can't be found, turn this off and type the address shown in the receiver window.")
+                }
+
+                if !remembered.isEmpty {
+                    Section {
+                        ForEach(remembered) { Text($0.name) }
+                            .onDelete { rows in
+                                for row in rows { Remembered.remove(remembered[row].id) }
+                                remembered = Remembered.all
+                                Task { await connection.reconnect() }
+                            }
+                    } header: {
+                        Text("Remembered devices")
+                    } footer: {
+                        Text("Swipe to forget one. It will need to be allowed again.")
+                    }
                 }
 
                 Section {
@@ -84,6 +87,7 @@ struct SettingsView: View {
                 }
             }
             .navigationTitle("Settings")
+            .onAppear { remembered = Remembered.all }
             .onChange(of: autoFind) { test() }
             .onChange(of: livePhotos) { Task { await SizeIndex.shared.forget() } }
             .onChange(of: edits) { Task { await SizeIndex.shared.forget() } }
@@ -93,6 +97,8 @@ struct SettingsView: View {
     private var status: String {
         switch connection.state {
         case .searching: "Looking for it"
+        case .found(let candidates): "Found \(candidates.first?.peer.name ?? "it"). Connect from the PC tab."
+        case .asking: "Waiting for Allow on your PC"
         case .connected(let info): "Connected, \(info.freeBytes.fileSize) free"
         case .failed(let error): error.localizedDescription
         }
@@ -101,7 +107,6 @@ struct SettingsView: View {
     private func test() {
         AppConfig.autoFind = autoFind
         AppConfig.manualAddress = address
-        AppConfig.key = key
         testing = true
         Task {
             await connection.reconnect()

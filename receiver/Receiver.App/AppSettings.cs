@@ -1,7 +1,6 @@
 using System.IO;
 using System.Text.Json;
 using Microsoft.Win32;
-using Receiver.Core;
 
 namespace Receiver.App;
 
@@ -13,11 +12,13 @@ public sealed class AppSettings
     private const string RunName = "PC Upload Receiver";
 
     public string MainFolder { get; set; } = "";
-    public string Key { get; set; } = "";
     public int Port { get; set; } = 47800;
     public string PcName { get; set; } = "";
 
     private static string FilePath => Path.Combine(AppContext.BaseDirectory, "receiver.json");
+
+    /// <summary>Which iPhones have been allowed.</summary>
+    public static string AllowedPath => Path.Combine(AppContext.BaseDirectory, "allowed-iphones.json");
 
     public static AppSettings Load()
     {
@@ -25,7 +26,6 @@ public sealed class AppSettings
         try { s = JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(FilePath), Json) ?? new(); }
         catch (FileNotFoundException) { s = new(); }
         if (string.IsNullOrWhiteSpace(s.PcName)) s.PcName = Environment.MachineName;
-        if (string.IsNullOrWhiteSpace(s.Key)) s.Key = ReceiverServer.NewKey();
         return s;
     }
 

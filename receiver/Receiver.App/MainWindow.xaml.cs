@@ -24,9 +24,13 @@ public partial class MainWindow : Window
     private long _lastBytes;
     private double _speed;
     private int _savedCount;
-    private bool _keyShown, _toldAboutTray;
+    private readonly PairingBook _book = new(AppSettings.AllowedPath);
+    private PairRequest? _asking;
+    private bool _toldAboutTray;
 
     public event Action? HiddenToTray;
+    /// <summary>An iPhone is asking to be allowed.</summary>
+    public event Action? NeedsAttention;
     public bool NeedsFolder => string.IsNullOrWhiteSpace(_settings.MainFolder);
 
     public MainWindow()
@@ -36,7 +40,7 @@ public partial class MainWindow : Window
         AutoStart.IsChecked = AppSettings.StartsWithWindows;
         _timer.Tick += (_, _) => Refresh();
         ShowSetup();
-        ShowKeyText();
+        ShowDevices();
     }
 
     public async Task StartReceiverAsync()
@@ -46,7 +50,7 @@ public partial class MainWindow : Window
         if (NeedsFolder) return;
         try
         {
-            _server = new ReceiverServer(new ReceiverOptions(_settings.MainFolder, _settings.Key, _settings.Port, _settings.PcName));
+            _server = new ReceiverServer(new ReceiverOptions(_settings.MainFolder, _settings.Port, _settings.PcName), _book);
             _server.Store.FileSaved += f => Dispatcher.BeginInvoke(() => OnSaved(f));
             await _server.StartAsync();
             _settings.Save();
@@ -87,6 +91,7 @@ public partial class MainWindow : Window
     private void Refresh()
     {
         if (_server is null) return;
+        ShowQuestion(_book.Pending);
         var bytes = _server.Store.BytesReceived;
         _speed = _speed * 0.5 + (bytes - _lastBytes) * 0.5;
         _lastBytes = bytes;
@@ -132,12 +137,44 @@ public partial class MainWindow : Window
             Process.Start(new ProcessStartInfo(_settings.MainFolder) { UseShellExecute = true });
     }
 
-    private void ToggleKey(object sender, RoutedEventArgs e) { _keyShown = !_keyShown; ShowKeyText(); }
-
-    private void ShowKeyText()
+    private void ShowQuestion(PairRequest? request)
     {
-        KeyText.Text = _keyShown ? _settings.Key : "••••-••••-••••-••••-••••";
-        ShowKey.Content = _keyShown ? "Hide" : "Show";
+        if (request == _asking) return;
+        _asking = request;
+        Question.Visibility = request is null ? Visibility.Collapsed : Visibility.Visible;
+        if (request is null) return;
+        QuestionTitle.Text = $"Allow {request.Name}?";
+        QuestionCode.Text = request.Code;
+        NeedsAttention?.Invoke();
+        // Windows may only flash the taskbar button; staying on top for a moment makes sure it's seen.
+        Topmost = true;
+        Topmost = false;
+    }
+
+    private void AllowDevice(object sender, RoutedEventArgs e) => Answer(true);
+    private void RefuseDevice(object sender, RoutedEventArgs e) => Answer(false);
+
+    private void Answer(bool allow)
+    {
+        if (_asking is { } request) _book.Answer(request.Id, allow);
+        ShowQuestion(null);
+        ShowDevices();
+    }
+
+    private void ShowDevices()
+    {
+        var devices = _book.Devices;
+        Devices.ItemsSource = devices;
+        NoDevices.Visibility = devices.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void RemoveDevice(object sender, RoutedEventArgs e)
+    {
+        if (sender is not FrameworkElement { DataContext: AllowedDevice device }) return;
+        if (MessageBox.Show(this, $"{device.Name} will have to ask again before it can send.", $"Remove {device.Name}?",
+                MessageBoxButton.OKCancel) != MessageBoxResult.OK) return;
+        _book.Remove(device.Id);
+        ShowDevices();
     }
 
     private void ToggleAutoStart(object sender, RoutedEventArgs e) => AppSettings.StartsWithWindows = AutoStart.IsChecked == true;

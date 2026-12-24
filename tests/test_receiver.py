@@ -1,25 +1,51 @@
 """Runs the real receiver and talks to it the way the iPhone app does."""
-import hashlib, hmac, http.client, json, os, pathlib, shutil, socket, subprocess, tempfile, time, unittest
+import base64, hashlib, hmac, http.client, json, os, pathlib, shutil, socket, subprocess, tempfile, time, unittest
+
+from cryptography.hazmat.primitives.asymmetric import ec
+from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-KEY = "TEST-TEST-TEST-TEST-TEST"
 PORT = 47811
+
+
+class Phone:
+    """One iPhone: its own private key, and the shared key once the PC has answered."""
+    def __init__(self, name="Test iPhone"):
+        self.private = ec.generate_private_key(ec.SECP256R1())
+        self.public = self.private.public_key().public_bytes(Encoding.X962, PublicFormat.UncompressedPoint)
+        self.name, self.id, self.shared = name, hashlib.sha256(self.public).hexdigest()[:32], b"none"
+
+    def pair(self, ask=True):
+        c = http.client.HTTPConnection("127.0.0.1", PORT, timeout=10)
+        c.request("POST", "/v1/pair", json.dumps({"name": self.name, "key": base64.b64encode(self.public).decode(), "ask": ask}))
+        r = json.loads(c.getresponse().read())
+        c.close()
+        theirs = base64.b64decode(r["key"])
+        assert r["id"] == hashlib.sha256(theirs).hexdigest()[:32]
+        z = self.private.exchange(ec.ECDH(), ec.EllipticCurvePublicKey.from_encoded_point(ec.SECP256R1(), theirs))
+        self.shared = hashlib.sha256(z + b"pcupload-v1").digest()
+        self.code = f"{int.from_bytes(hashlib.sha256(self.public + theirs).digest()[:3], 'big') % 10000:04}"
+        return r["state"]
+
+
+ME = Phone()
 
 
 def sha(b):
     return hashlib.sha256(b).hexdigest()
 
 
-def sign(text, key=KEY):
-    return hmac.new(key.replace("-", "").encode(), text.encode(), hashlib.sha256).hexdigest()
+def sign(text, phone=ME):
+    return hmac.new(phone.shared, text.encode(), hashlib.sha256).hexdigest()
 
 
-def call(method, target, body=b"", key=KEY, at=None, body_hash=None):
+def call(method, target, body=b"", phone=ME, at=None, body_hash=None):
     t = str(int(at or time.time()))
     h = body_hash or sha(body)
     c = http.client.HTTPConnection("127.0.0.1", PORT, timeout=60)
     c.request(method, target, body, {
-        "X-PU-Time": t, "X-PU-Body": h, "X-PU-Sign": sign(f"{method}\n{target}\n{t}\n{h}", key),
+        "X-PU-Time": t, "X-PU-Body": h, "X-PU-Sign": sign(f"{method}\n{target}\n{t}\n{h}", phone),
+        "X-PU-Device": phone.id,
         "Content-Length": str(len(body))})
     r = c.getresponse()
     data = r.read()
@@ -37,23 +63,37 @@ class ReceiverTests(unittest.TestCase):
         cls.dir = pathlib.Path(tempfile.mkdtemp(prefix="pcupload-"))
         subprocess.run(["dotnet", "build", str(ROOT / "receiver/Receiver.Cli"), "-c", "Release", "-v", "q", "--nologo"], check=True)
         cls.dll = next((ROOT / "receiver/Receiver.Cli/bin/Release").rglob("Receiver.Cli.dll"))
+        cls.book = cls.dir.with_suffix(".json")
         cls.start()
+        assert ME.pair() == "waiting"
+        cls.say("allow")
+        assert ME.pair() == "allowed"
+
+    @classmethod
+    def say(cls, text):
+        cls.proc.stdin.write(text + "\n")
+        cls.proc.stdin.flush()
+        while (line := cls.proc.stdout.readline().strip()).startswith("saved "):
+            pass
+        return line
 
     @classmethod
     def start(cls):
-        cls.proc = subprocess.Popen(["dotnet", str(cls.dll), str(cls.dir), KEY, str(PORT)], stdout=subprocess.PIPE, text=True)
+        cls.proc = subprocess.Popen(["dotnet", str(cls.dll), str(cls.dir), str(cls.book), str(PORT)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
         assert cls.proc.stdout.readline().strip() == "ready"
 
     @classmethod
     def stop(cls):
         cls.proc.kill()
         cls.proc.wait()
+        cls.proc.stdin.close()
         cls.proc.stdout.close()
 
     @classmethod
     def tearDownClass(cls):
         cls.stop()
         shutil.rmtree(cls.dir)
+        cls.book.unlink()
 
     def begin(self, name, data, folder="Vacation"):
         return post("/v1/uploads/begin", {"folder": folder, "name": name, "size": len(data), "sha256": sha(data), "modifiedMs": 1700000000000})
@@ -70,14 +110,47 @@ class ReceiverTests(unittest.TestCase):
         self.assertEqual(s, 200, f)
         return {**b, "name": f["name"]}
 
-    def test_hello_proves_the_pc_knows_the_key(self):
+    def test_hello_proves_it_is_the_same_pc(self):
         s, b = call("GET", "/v1/hello?n=abc123")
         self.assertEqual(s, 200)
         self.assertEqual(b["proof"], sign("hello\nabc123"))
         self.assertGreater(b["freeBytes"], 0)
 
-    def test_wrong_key_old_time_and_unsigned_are_refused(self):
-        self.assertEqual(call("GET", "/v1/hello?n=a", key="WRONG")[0], 401)
+    def test_new_iphone_must_be_allowed_and_is_then_remembered(self):
+        phone = Phone("Second iPhone")
+        self.assertEqual(phone.pair(ask=False), "new")
+        self.assertEqual(self.say("pending"), "none")
+        self.assertEqual(call("GET", "/v1/hello?n=a", phone=phone)[0], 401)
+        self.assertEqual(phone.pair(), "waiting")
+        self.assertEqual(self.say("pending"), f"Second iPhone|{phone.code}")
+        self.assertEqual(call("GET", "/v1/hello?n=a", phone=phone)[0], 401)
+        # A third phone can't replace the question that's on screen.
+        self.assertEqual(Phone("Sneaky").pair(), "waiting")
+        self.assertEqual(self.say("pending"), f"Second iPhone|{phone.code}")
+        self.say("allow")
+        self.assertEqual(phone.pair(ask=False), "allowed")
+        self.stop()
+        self.start()
+        self.assertEqual(phone.pair(ask=False), "allowed")
+        self.assertEqual(call("GET", "/v1/hello?n=a", phone=phone)[0], 200)
+
+    def test_refused_iphone_stays_out(self):
+        phone = Phone("Stranger")
+        phone.pair()
+        self.say("refuse")
+        self.assertEqual(phone.pair(), "refused")
+        self.assertEqual(call("GET", "/v1/hello?n=a", phone=phone)[0], 401)
+
+    def test_question_goes_away_when_the_iphone_gives_up(self):
+        Phone("Gone").pair()
+        time.sleep(6.5)
+        self.assertEqual(self.say("allow"), "none")
+
+    def test_impostor_old_time_and_unsigned_are_refused(self):
+        impostor = Phone()
+        impostor.pair(ask=False)
+        impostor.id = ME.id
+        self.assertEqual(call("GET", "/v1/hello?n=a", phone=impostor)[0], 401)
         self.assertEqual(call("GET", "/v1/hello?n=a", at=time.time() - 5000)[0], 403)
         c = http.client.HTTPConnection("127.0.0.1", PORT)
         c.request("GET", "/v1/hello")
@@ -112,7 +185,7 @@ class ReceiverTests(unittest.TestCase):
         rest = data[cut:]
         target, t, h = f"/v1/uploads/{b['id']}/chunk?offset={cut}", str(int(time.time())), sha(rest)
         s = socket.create_connection(("127.0.0.1", PORT))
-        s.sendall((f"PUT {target} HTTP/1.1\r\nHost: x\r\nContent-Length: {len(rest)}\r\nX-PU-Time: {t}\r\n"
+        s.sendall((f"PUT {target} HTTP/1.1\r\nHost: x\r\nContent-Length: {len(rest)}\r\nX-PU-Time: {t}\r\nX-PU-Device: {ME.id}\r\n"
                    f"X-PU-Body: {h}\r\nX-PU-Sign: {sign(f'PUT{chr(10)}{target}{chr(10)}{t}{chr(10)}{h}')}\r\n\r\n").encode() + rest[:3_000_000])
         s.close()
         time.sleep(1)

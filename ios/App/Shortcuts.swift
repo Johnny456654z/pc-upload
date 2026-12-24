@@ -50,6 +50,7 @@ struct FolderQuery: EntityStringQuery {
         let connection = AppModel.shared.connection
         if connection.client == nil { await connection.connect() }
         if let client = connection.client { return client }
+        if case .found = connection.state { throw ShortcutProblem(text: "Open PC Upload and connect to your PC first.") }
         if case .failed(let problem) = connection.state { throw ShortcutProblem(text: problem.localizedDescription) }
         throw ShortcutProblem(text: PCError.offline.localizedDescription)
     }
@@ -180,6 +181,7 @@ struct SendToPhoneIntent: AppIntent {
         }
         let client: PCClient
         do { client = try await AppModel.shared.nearby.client(for: target.id) }
+        catch PCError.notAllowed { throw ShortcutProblem(text: "Open PC Upload and connect to \(target.name) once first.") }
         catch { throw ShortcutProblem(text: "Couldn't connect to \(target.name).") }
         try await FileBatch.send(files, client: client, folder: "", toPhone: true)
         return .result(value: files.count, dialog: "Sent \(files.count) to \(target.name).")

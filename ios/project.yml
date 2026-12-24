@@ -12,7 +12,6 @@ settings:
     CODE_SIGN_STYLE: Manual
     CODE_SIGN_IDENTITY: "-"
     # Both are supplied by the build, never written here.
-    PU_SECRET: ""
     PU_ADDRESS: ""
 
 targetTemplates:
@@ -23,7 +22,6 @@ targetTemplates:
         CFBundleDisplayName: PC Upload
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
-        PUSecret: $(PU_SECRET)
         PUAddress: $(PU_ADDRESS)
         NSLocalNetworkUsageDescription: PC Upload sends your photos straight to your PC or another iPhone over your own Wi-Fi.
         NSBonjourServices: [_pcupload._tcp]

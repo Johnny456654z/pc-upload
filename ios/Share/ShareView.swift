@@ -35,10 +35,13 @@ private struct FolderChooser: View {
     @State private var problem: String?
     @State private var naming = false
     @State private var newName = ""
+    @State private var connecting: Task<Void, Never>?
 
     var body: some View {
         Group {
-            if folders != nil || !phones.isEmpty {
+            if let asking {
+                AskingView(candidate: asking) { stopAsking() }
+            } else if folders != nil || !phones.isEmpty {
                 List {
                     if !phones.isEmpty {
                         Section("iPhones ready to receive") { ForEach(phones) { phoneRow($0) } }
@@ -47,8 +50,15 @@ private struct FolderChooser: View {
                         ForEach(folders) { row($0) }
                         Button("New folder", systemImage: "folder.badge.plus") { newName = ""; naming = true }
                     } }
+                    if folders == nil, case .found(let candidates) = model.connection.state {
+                        Section("Your PC") {
+                            ForEach(candidates) { candidate in Button("Connect to \(candidate.peer.name)") { model.connection.ask(candidate) } }
+                        }
+                    }
                     if let problem { Text(problem).foregroundStyle(.orange) }
                 }
+            } else if case .found(let candidates) = model.connection.state {
+                FoundPCs(connection: model.connection, candidates: candidates)
             } else if case .failed(let error) = model.connection.state {
                 ContentUnavailableView {
                     Label("PC not found", systemImage: "wifi.exclamationmark")
@@ -60,7 +70,7 @@ private struct FolderChooser: View {
             }
         }
         .safeAreaInset(edge: .bottom) {
-            if folders != nil || !phones.isEmpty {
+            if asking == nil, folders != nil || !phones.isEmpty {
                 Button { model.start() } label: {
                     Text(nothingChosen ? "Choose where to send" : "Send to \(model.destination)").frame(maxWidth: .infinity)
                 }
@@ -80,8 +90,29 @@ private struct FolderChooser: View {
     private var phones: [PhoneTarget] { parent == nil ? model.nearby.phones : [] }
     private var nothingChosen: Bool { model.phone == nil && (model.folder.isEmpty || !model.connection.isConnected) }
 
+    private var asking: Candidate? {
+        if case .asking(let candidate) = model.connection.state { return candidate }
+        return model.nearby.asking
+    }
+
+    private func stopAsking() {
+        connecting?.cancel()
+        if case .asking = model.connection.state { model.connection.stopAsking() }
+    }
+
+    private func choose(_ phone: PhoneTarget) {
+        connecting?.cancel()
+        problem = nil
+        connecting = Task {
+            do {
+                try await model.nearby.connect(to: phone.id)
+                model.phone = phone
+            } catch { if !Task.isCancelled { problem = error.localizedDescription } }
+        }
+    }
+
     private func phoneRow(_ phone: PhoneTarget) -> some View {
-        Button { model.phone = phone } label: {
+        Button { choose(phone) } label: {
             HStack(spacing: 12) {
                 Image(systemName: "iphone").font(.title3).foregroundStyle(.tint).frame(width: 36, height: 36)
                 Text(phone.name).foregroundStyle(Color.primary)

@@ -3,6 +3,8 @@ import SwiftUI
 struct PhonesView: View {
     @Environment(AppModel.self) private var model
     @Environment(NearbyPhones.self) private var nearby
+    @State private var connecting: Task<Void, Never>?
+    @State private var problem: String?
 
     var body: some View {
         @Bindable var model = model
@@ -39,7 +41,7 @@ struct PhonesView: View {
                         .card()
                     }
                     ForEach(nearby.phones) { phone in
-                        Button { model.picking = PickTarget(path: "", phone: phone) } label: {
+                        Button { connect(phone) } label: {
                             HStack(spacing: 14) {
                                 PhoneBadge()
                                 VStack(alignment: .leading, spacing: 2) {
@@ -61,6 +63,35 @@ struct PhonesView: View {
             .navigationTitle("iPhones")
         }
         .fullScreenCover(isPresented: $model.receiving) { ReceiveView() }
+        .sheet(item: Binding(get: { nearby.asking }, set: { if $0 == nil { stop() } })) { candidate in
+            AskingView(candidate: candidate, cancel: stop).presentationDetents([.medium, .large])
+        }
+        .alert("Couldn't connect", isPresented: Binding(get: { problem != nil }, set: { if !$0 { problem = nil } })) {
+            Button("OK") {}
+        } message: { Text(problem ?? "") }
+    }
+
+    private func connect(_ phone: PhoneTarget) {
+        guard connecting == nil else { return }
+        connecting = Task {
+            defer { connecting = nil }
+            do {
+                let isNew = Remembered.find(phone.id) == nil
+                try await nearby.connect(to: phone.id)
+                // Let the waiting sheet close before the picker opens.
+                if isNew { try await Task.sleep(for: .milliseconds(600)) }
+                model.picking = PickTarget(path: "", phone: phone)
+            } catch PCError.offline {
+                problem = "\(phone.name) stopped answering. Check that Receive is still open on it."
+            } catch {
+                if !Task.isCancelled { problem = error.localizedDescription }
+            }
+        }
+    }
+
+    private func stop() {
+        guard nearby.asking != nil else { return } // Closed because it was allowed.
+        connecting?.cancel()
     }
 }
 
@@ -94,6 +125,12 @@ struct ReceiveView: View {
         .task {
             receiver.resetCount()
             await receiver.start()
+        }
+        .alert("Allow \(receiver.question?.peer.name ?? "iPhone")?", isPresented: Binding(get: { receiver.question != nil }, set: { _ in })) {
+            Button("Don't allow", role: .cancel) { receiver.answer(false) }
+            Button("Allow") { receiver.answer(true) }
+        } message: {
+            Text("Check that the other iPhone shows \(receiver.question?.code ?? ""). You only need to do this once.")
         }
         .onAppear { ScreenAwake.set("receive", true) }
         .onDisappear {
