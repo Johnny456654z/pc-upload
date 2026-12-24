@@ -38,6 +38,18 @@ enum AppConfig {
         set { defaults.set(newValue, forKey: "lastShareFolder") }
     }
 
+    /// Tells iPhones apart, so this one never lists itself.
+    static var deviceID: String {
+        if let id = text("deviceID") { return id }
+        let id = UUID().uuidString
+        defaults.set(id, forKey: "deviceID")
+        return id
+    }
+    static var deviceName: String {
+        get { text("deviceName") ?? "iPhone \(deviceID.prefix(4))" }
+        set { defaults.set(String(newValue.trimmingCharacters(in: .whitespaces).prefix(40)), forKey: "deviceName") }
+    }
+
     private static func text(_ name: String) -> String? {
         guard let value = defaults.string(forKey: name), !value.isEmpty else { return nil }
         return value

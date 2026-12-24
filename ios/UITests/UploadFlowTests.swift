@@ -42,6 +42,32 @@ final class UploadFlowTests: XCTestCase {
         try shot("6-settings")
     }
 
+    /// A second simulator is already showing the Receive screen.
+    func test3SendToAnotherPhone() throws {
+        app.launch()
+        app.tabBars.buttons["iPhones"].tap()
+        let phone = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'phone-'")).firstMatch
+        XCTAssertTrue(phone.waitForExistence(timeout: 40), app.debugDescription)
+        try shot("20-phones")
+        phone.tap()
+        let all = app.buttons["selectAll"]
+        XCTAssertTrue(all.waitForExistence(timeout: 20))
+        sleep(2)
+        all.tap()
+        sleep(2)
+        try shot("21-phone-picker")
+        app.buttons["upload"].tap()
+        XCTAssertTrue(app.navigationBars["Uploads"].waitForExistence(timeout: 20))
+        try shot("22-phone-sending")
+        // The PC upload from the first test is still listed, so wait until nothing is in progress.
+        let pause = app.buttons["Pause"]
+        let idle = expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: pause)
+        wait(for: [idle], timeout: 180)
+        XCTAssertEqual(app.images["batchDone"].firstMatch.label, "All sent and checked")
+        sleep(1)
+        try shot("23-phone-done")
+    }
+
     func test2ShareFromPhotos() throws {
         let photos = XCUIApplication(bundleIdentifier: "com.apple.mobileslideshow")
         photos.launch()

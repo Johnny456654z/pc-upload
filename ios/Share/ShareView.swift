@@ -11,7 +11,7 @@ struct ShareView: View {
                 case .sending, .stopped, .done: SendingView(model: model)
                 }
             }
-            .navigationTitle("Send to PC")
+            .navigationTitle("PC Upload")
             .navigationBarTitleDisplayMode(.inline)
             .navigationDestination(for: RemoteFolder.self) { FolderChooser(model: model, parent: $0) }
             .toolbar {
@@ -21,7 +21,10 @@ struct ShareView: View {
             }
         }
         .tint(Color(red: 0.07, green: 0.55, blue: 0.40))
-        .task { await model.connection.connect() }
+        .task {
+            model.nearby.start()
+            await model.connection.connect()
+        }
     }
 }
 
@@ -35,12 +38,15 @@ private struct FolderChooser: View {
 
     var body: some View {
         Group {
-            if let folders {
+            if folders != nil || !phones.isEmpty {
                 List {
-                    Section("^[\(model.count) item](inflect: true). Where should they go?") {
+                    if !phones.isEmpty {
+                        Section("iPhones ready to receive") { ForEach(phones) { phoneRow($0) } }
+                    }
+                    if let folders { Section("^[\(model.count) item](inflect: true). Where should they go?") {
                         ForEach(folders) { row($0) }
                         Button("New folder", systemImage: "folder.badge.plus") { newName = ""; naming = true }
-                    }
+                    } }
                     if let problem { Text(problem).foregroundStyle(.orange) }
                 }
             } else if case .failed(let error) = model.connection.state {
@@ -54,12 +60,12 @@ private struct FolderChooser: View {
             }
         }
         .safeAreaInset(edge: .bottom) {
-            if folders != nil {
+            if folders != nil || !phones.isEmpty {
                 Button { model.start() } label: {
-                    Text(model.folder.isEmpty ? "Choose a folder" : "Send to \(model.folder.folderName)").frame(maxWidth: .infinity)
+                    Text(nothingChosen ? "Choose where to send" : "Send to \(model.destination)").frame(maxWidth: .infinity)
                 }
                 .mainAction()
-                .disabled(model.folder.isEmpty)
+                .disabled(nothingChosen)
                 .padding(.horizontal, 20).padding(.bottom, 10)
             }
         }
@@ -71,19 +77,38 @@ private struct FolderChooser: View {
         .task(id: model.connection.isConnected) { await load() }
     }
 
+    private var phones: [PhoneTarget] { parent == nil ? model.nearby.phones : [] }
+    private var nothingChosen: Bool { model.phone == nil && (model.folder.isEmpty || !model.connection.isConnected) }
+
+    private func phoneRow(_ phone: PhoneTarget) -> some View {
+        Button { model.phone = phone } label: {
+            HStack(spacing: 12) {
+                Image(systemName: "iphone").font(.title3).foregroundStyle(.tint).frame(width: 36, height: 36)
+                Text(phone.name).foregroundStyle(Color.primary)
+                Spacer()
+                if model.phone == phone { Image(systemName: "checkmark").fontWeight(.semibold).foregroundStyle(.tint) }
+            }
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(model.phone == phone ? .isSelected : [])
+    }
+
+    private func isChosen(_ folder: RemoteFolder) -> Bool { model.phone == nil && model.folder == folder.path }
+
     private func row(_ folder: RemoteFolder) -> some View {
         HStack(spacing: 12) {
-            Button { model.folder = folder.path } label: {
+            Button { model.folder = folder.path; model.phone = nil } label: {
                 HStack(spacing: 12) {
                     FolderBadge(path: folder.path, size: 36)
                     Text(folder.name).foregroundStyle(Color.primary)
                     Spacer()
-                    if model.folder == folder.path { Image(systemName: "checkmark").fontWeight(.semibold).foregroundStyle(.tint) }
+                    if isChosen(folder) { Image(systemName: "checkmark").fontWeight(.semibold).foregroundStyle(.tint) }
                 }
                 .contentShape(.rect)
             }
             .buttonStyle(.plain)
-            .accessibilityAddTraits(model.folder == folder.path ? .isSelected : [])
+            .accessibilityAddTraits(isChosen(folder) ? .isSelected : [])
             if folder.folders > 0 {
                 NavigationLink(value: folder) { EmptyView() }.frame(width: 28).accessibilityLabel("Folders in \(folder.name)")
             }
@@ -126,7 +151,7 @@ private struct SendingView: View {
             case .done:
                 Image(systemName: model.failed.isEmpty ? "checkmark.circle.fill" : "exclamationmark.circle.fill")
                     .font(.system(size: 64)).foregroundStyle(model.failed.isEmpty ? AnyShapeStyle(.tint) : AnyShapeStyle(.orange))
-                Text("\(model.sent) sent to \(model.folder.folderName)").font(.title2.bold())
+                Text("\(model.sent) sent to \(model.destination)").font(.title2.bold())
                 if let first = model.failed.first { Text("\(model.failed.count) didn't send. \(first)").foregroundStyle(.secondary) }
             case .stopped(let why):
                 Image(systemName: "wifi.exclamationmark").font(.system(size: 56)).foregroundStyle(.orange)
@@ -136,7 +161,7 @@ private struct SendingView: View {
                 Text(model.progress, format: .percent.precision(.fractionLength(0)))
                     .font(.system(size: 60, weight: .bold, design: .rounded)).monospacedDigit()
                 ProgressView(value: model.progress)
-                Text("\(model.sent) of \(model.count) sent to \(model.folder.folderName)").font(.headline)
+                Text("\(model.sent) of \(model.count) sent to \(model.destination)").font(.headline)
                 Text("Keep this open until it finishes.").foregroundStyle(.secondary)
             }
             Spacer()

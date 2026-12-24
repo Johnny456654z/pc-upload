@@ -17,12 +17,15 @@ final class UploadBatch: Identifiable {
     struct Saved: Codable {
         var id: UUID
         var folder: String
+        /// Set when this goes to another iPhone instead of the PC.
+        var phone: PhoneTarget?
         var created: Date
         var items: [UploadItem]
     }
 
     let id: UUID
     let folder: String
+    let phone: PhoneTarget?
     let created: Date
     let totalBytes: Int64
     private(set) var done = 0
@@ -35,6 +38,7 @@ final class UploadBatch: Identifiable {
     init(_ saved: Saved) {
         id = saved.id
         folder = saved.folder
+        phone = saved.phone
         created = saved.created
         items = saved.items
         totalBytes = saved.items.reduce(0) { $0 + $1.size }
@@ -47,7 +51,8 @@ final class UploadBatch: Identifiable {
         }
     }
 
-    var saved: Saved { Saved(id: id, folder: folder, created: created, items: items) }
+    var saved: Saved { Saved(id: id, folder: folder, phone: phone, created: created, items: items) }
+    var title: String { phone?.name ?? folder.folderName }
     var count: Int { items.count }
     var isFinished: Bool { done + failed == count }
     var firstError: String? { items.first { $0.state == .failed }?.error }
@@ -102,6 +107,7 @@ final class UploadEngine {
     private(set) var sent: [String: SentRecord] = [:]
 
     @ObservationIgnored let connection: PCConnection
+    @ObservationIgnored let nearby: NearbyPhones
     @ObservationIgnored private var tasks: [UUID: Task<Void, Never>] = [:]
     @ObservationIgnored private var meter: Task<Void, Never>?
     @ObservationIgnored private var pendingSave: Task<Void, Never>?
@@ -112,11 +118,24 @@ final class UploadEngine {
     @ObservationIgnored private let folder = URL.applicationSupportDirectory.appending(path: "Uploads")
     @ObservationIgnored private let scratch = URL.temporaryDirectory.appending(path: "Outgoing")
 
-    init(connection: PCConnection) { self.connection = connection }
+    init(connection: PCConnection, nearby: NearbyPhones) {
+        self.connection = connection
+        self.nearby = nearby
+        nearby.onChange = { [weak self] in self?.pump() }
+    }
 
     // MARK: What the screens show
 
-    var current: UploadBatch? { batches.first { !$0.isFinished } }
+    /// The batch being worked on, or else the next one waiting.
+    var current: UploadBatch? {
+        if let id = active.first?.batch, let batch = batches.first(where: { $0.id == id }) { return batch }
+        return batches.first { !$0.isFinished && isReachable($0) } ?? batches.first { !$0.isFinished }
+    }
+
+    /// A phone that isn't receiving right now shouldn't hold up everything behind it.
+    func isReachable(_ batch: UploadBatch) -> Bool {
+        batch.phone.map { nearby.isNearby($0.id) } ?? true
+    }
     var isWorking: Bool { !active.isEmpty }
     var remaining: Int { batches.reduce(0) { $0 + $1.count - $1.done - $1.failed } }
 
@@ -136,13 +155,13 @@ final class UploadEngine {
 
     // MARK: Actions
 
-    func add(_ assets: [PHAsset], to folder: String) async {
+    func add(_ assets: [PHAsset], to folder: String, phone: PhoneTarget? = nil) async {
         var items: [UploadItem] = []
         for asset in assets {
             items.append(UploadItem(assetID: asset.localIdentifier, size: await SizeIndex.shared.size(of: asset)))
         }
         guard !items.isEmpty else { return }
-        batches.append(UploadBatch(.init(id: UUID(), folder: folder, created: .now, items: items)))
+        batches.append(UploadBatch(.init(id: UUID(), folder: folder, phone: phone, created: .now, items: items)))
         saveNow()
         resume()
     }
@@ -172,6 +191,7 @@ final class UploadEngine {
 
     /// Photos in this batch that are safely on the PC in full and unchanged since.
     func deletable(_ batch: UploadBatch) -> [PHAsset] {
+        guard batch.phone == nil else { return [] }
         let ids = batch.items.filter { $0.state == .done && sent[$0.assetID]?.complete == true }.map(\.assetID)
         guard !ids.isEmpty else { return [] }
         let found = PHAsset.fetchAssets(withLocalIdentifiers: ids, options: nil)
@@ -195,7 +215,7 @@ final class UploadEngine {
                 self.pump()
             }
         }
-        UIApplication.shared.isIdleTimerDisabled = isWorking && UploadOptions.keepAwake
+        ScreenAwake.set("upload", isWorking && UploadOptions.keepAwake)
         if isWorking {
             startMeter()
         } else {
@@ -208,7 +228,7 @@ final class UploadEngine {
     }
 
     private func nextItem() -> (UploadBatch, Int)? {
-        for batch in batches {
+        for batch in batches where isReachable(batch) {
             if let index = batch.claim() { return (batch, index) }
         }
         return nil
@@ -228,12 +248,20 @@ final class UploadEngine {
                 return
             }
             for (n, piece) in export.pieces.enumerated() {
-                try await send(piece, date: taken, folder: batch.folder, item: item, part: n, of: export.pieces.count)
+                try await send(piece, date: taken, batch: batch, item: item, part: n, of: export.pieces.count)
+            }
+            if let phone = batch.phone {
+                try await nearby.client(for: phone.id).save(group: item.id.uuidString, parts: export.pieces.count)
+            } else {
+                sent[item.assetID] = SentRecord(date: started, complete: export.isComplete)
             }
             batch.finish(index, error: nil)
-            sent[item.assetID] = SentRecord(date: started, complete: export.isComplete)
         } catch is CancellationError {
             batch.putBack(index)
+        } catch PCError.offline {
+            // Only phones get here: the PC is waited for instead.
+            batch.putBack(index)
+            if let phone = batch.phone { nearby.lost(phone.id) }
         } catch let error as PCError where error.stopsEverything {
             batch.putBack(index)
             problem = error.localizedDescription
@@ -243,7 +271,7 @@ final class UploadEngine {
         }
     }
 
-    private func send(_ piece: ExportPiece, date: Date?, folder: String, item: UploadItem, part: Int, of parts: Int) async throws {
+    private func send(_ piece: ExportPiece, date: Date?, batch: UploadBatch, item: UploadItem, part: Int, of parts: Int) async throws {
         let workspace = scratch.appending(path: UUID().uuidString)
         try FileManager.default.createDirectory(at: workspace, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: workspace) }
@@ -255,11 +283,18 @@ final class UploadEngine {
         update(item.id) { $0.phase = .sending }
 
         while true {
-            let client = try await connection.waitForClient()
+            let client: PCClient
+            if let phone = batch.phone {
+                client = try await nearby.client(for: phone.id)
+            } else {
+                client = try await connection.waitForClient()
+            }
             var sender = FileSender(client: client)
             sender.transport = transport(client)
             do {
-                try await sender.send(file: file, name: piece.name, folder: folder, date: date) { fraction in
+                try await sender.send(file: file, name: piece.name, folder: batch.folder, date: date,
+                                      group: batch.phone == nil ? nil : item.id.uuidString,
+                                      role: batch.phone == nil ? nil : piece.role) { fraction in
                     Task { @MainActor in
                         self.update(item.id) {
                             let now = (Double(part) + fraction) / Double(parts)
@@ -270,6 +305,7 @@ final class UploadEngine {
                 }
                 return
             } catch PCError.offline {
+                if batch.phone != nil { throw PCError.offline }
                 if connection.client === client { connection.markOffline() }
             }
         }

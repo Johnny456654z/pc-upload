@@ -11,6 +11,10 @@ final class ShareModel {
     enum Stage: Equatable { case choosing, sending, done, stopped(String) }
 
     let connection = PCConnection()
+    let nearby = NearbyPhones()
+    /// Set when sending to another iPhone instead of a PC folder.
+    var phone: PhoneTarget?
+    var destination: String { phone?.name ?? folder.folderName }
     private(set) var stage = Stage.choosing
     private(set) var sent = 0
     private(set) var fraction = 0.0
@@ -31,7 +35,7 @@ final class ShareModel {
     var progress: Double { (Double(sent + failed.count) + fraction) / Double(max(count, 1)) }
 
     func start() {
-        AppConfig.lastShareFolder = folder
+        if phone == nil { AppConfig.lastShareFolder = folder }
         stage = .sending
         task = Task { await run() }
     }
@@ -51,8 +55,8 @@ final class ShareModel {
             } catch is CancellationError {
                 return
             } catch PCError.offline {
-                connection.markOffline()
-                stage = .stopped("The connection to your PC dropped. Nothing already sent is lost.")
+                if let phone { nearby.lost(phone.id) } else { connection.markOffline() }
+                stage = .stopped("The connection dropped. Nothing already sent is lost.")
                 return
             } catch let error as PCError where error.stopsEverything {
                 stage = .stopped(error.localizedDescription)
@@ -67,14 +71,24 @@ final class ShareModel {
     }
 
     private func send(_ provider: NSItemProvider) async throws {
-        if connection.client == nil { await connection.connect() }
-        guard let client = connection.client else { throw PCError.offline }
+        let client: PCClient
+        if let phone {
+            client = try await nearby.client(for: phone.id)
+        } else {
+            if connection.client == nil { await connection.connect() }
+            guard let pc = connection.client else { throw PCError.offline }
+            client = pc
+        }
+        let group = phone == nil ? nil : UUID().uuidString
+        let isPhoto = Self.mediaType(provider).flatMap { UTType($0) }?.conforms(to: .image) ?? true
         let file = try await Self.copyOut(provider)
         defer { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }
         let sender = FileSender(client: client, chunkSize: 4 * 1024 * 1024)
-        try await sender.send(file: file, name: file.lastPathComponent, folder: folder, date: await Self.dateTaken(file)) { value in
+        try await sender.send(file: file, name: file.lastPathComponent, folder: folder, date: await Self.dateTaken(file),
+                              group: group, role: group == nil ? nil : isPhoto ? "photo" : "video") { value in
             Task { @MainActor in self.fraction = value }
         }
+        if let group { try await client.save(group: group, parts: 1) }
     }
 
     private static func mediaType(_ provider: NSItemProvider) -> String? {

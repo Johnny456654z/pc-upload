@@ -78,7 +78,7 @@ final class ContinuedUpload {
         }
         guard registered else { return }
         let request = BGContinuedProcessingTaskRequest(
-            identifier: String(id), title: "Sending to \(batch.folder.folderName)", subtitle: "\(engine.remaining) left")
+            identifier: String(id), title: "Sending to \(batch.title)", subtitle: "\(engine.remaining) left")
         do {
             try BGTaskScheduler.shared.submit(request)
             requested = true
@@ -95,7 +95,7 @@ final class ContinuedUpload {
             while engine.isWorking, !Task.isCancelled {
                 if let batch = engine.current {
                     task.progress.completedUnitCount = Int64(engine.fraction(batch) * 1000)
-                    task.updateTitle("Sending to \(batch.folder.folderName)", subtitle: "\(engine.remaining) left")
+                    task.updateTitle("Sending to \(batch.title)", subtitle: "\(engine.remaining) left")
                 }
                 try? await Task.sleep(for: .seconds(1))
             }

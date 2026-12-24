@@ -119,7 +119,7 @@ enum Discovery {
         func start() {
             browser.browseResultsChangedHandler = { results, _ in
                 for result in results {
-                    guard case .bonjour(let record) = result.metadata, let ip = record["ip"] else { continue }
+                    guard case .bonjour(let record) = result.metadata, record["kind"] != "phone", let ip = record["ip"] else { continue }
                     let address = PCAddress(host: ip, port: record["port"].flatMap(Int.init) ?? PCAddress.defaultPort)
                     if !self.addresses.contains(address) { self.addresses.append(address) }
                 }

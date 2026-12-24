@@ -1,10 +1,12 @@
 import Foundation
 import Photos
+import UIKit
 
 /// One file to write out. A single photo can be several: the original, its Live Photo clip, an edited copy.
 struct ExportPiece {
     let resource: PHAssetResource
     let name: String
+    let role: String
 }
 
 struct ExportPlan {
@@ -24,17 +26,20 @@ enum PhotoLibrary {
         let base = ((main ?? all.first)?.originalFilename as NSString?)?.deletingPathExtension ?? "Photo"
         var plan = ExportPlan(pieces: [], isComplete: true)
 
-        func add(_ resource: PHAssetResource, suffix: String = "", when wanted: Bool = true) {
+        func add(_ resource: PHAssetResource, _ role: String, suffix: String = "", when wanted: Bool = true) {
             guard wanted else { plan.isComplete = false; return }
             let ext = (resource.originalFilename as NSString).pathExtension
-            plan.pieces.append(ExportPiece(resource: resource, name: base + suffix + (ext.isEmpty ? "" : ".\(ext)")))
+            plan.pieces.append(ExportPiece(resource: resource, name: base + suffix + (ext.isEmpty ? "" : ".\(ext)"), role: role))
         }
         for resource in all {
             switch resource.type {
-            case .photo, .video, .audio, .alternatePhoto: add(resource)
-            case .pairedVideo: add(resource, when: livePhotos)
-            case .fullSizePhoto, .fullSizeVideo: add(resource, suffix: " (edited)", when: edits || main == nil)
-            case .fullSizePairedVideo: add(resource, suffix: " (edited)", when: livePhotos && edits)
+            case .photo: add(resource, "photo")
+            case .video, .audio: add(resource, "video")
+            case .alternatePhoto: add(resource, "alternatePhoto")
+            case .pairedVideo: add(resource, "pairedVideo", when: livePhotos)
+            case .fullSizePhoto, .fullSizeVideo:
+                add(resource, resource.type == .fullSizePhoto ? "editedPhoto" : "editedVideo", suffix: " (edited)", when: edits || main == nil)
+            case .fullSizePairedVideo: add(resource, "editedPairedVideo", suffix: " (edited)", when: livePhotos && edits)
             default: break
             }
         }
@@ -51,6 +56,16 @@ enum PhotoLibrary {
         options.isNetworkAccessAllowed = true // Fetches the original if it only lives in iCloud.
         options.progressHandler = progress
         try await PHAssetResourceManager.default().writeData(for: resource, toFile: url, options: options)
+    }
+}
+
+/// Keeps the screen on while anything needs it.
+@MainActor
+enum ScreenAwake {
+    private static var reasons: Set<String> = []
+    static func set(_ reason: String, _ on: Bool) {
+        if on { reasons.insert(reason) } else { reasons.remove(reason) }
+        UIApplication.shared.isIdleTimerDisabled = !reasons.isEmpty
     }
 }
 

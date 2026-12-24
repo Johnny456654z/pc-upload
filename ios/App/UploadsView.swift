@@ -12,7 +12,7 @@ struct UploadsView: View {
                     ContentUnavailableView {
                         Label("No uploads yet", systemImage: "arrow.up.circle")
                     } description: {
-                        Text("Pick a folder and add some photos. Progress shows up here.")
+                        Text("Pick a folder on your PC, or another iPhone, and add some photos. Progress shows up here.")
                     } actions: {
                         Button("Choose a folder") { model.tab = .folders }.mainAction()
                     }
@@ -46,9 +46,9 @@ private struct CurrentUpload: View {
         VStack(spacing: 14) {
             VStack(spacing: 18) {
                 HStack(spacing: 12) {
-                    FolderBadge(path: batch.folder)
+                    BatchBadge(batch: batch)
                     VStack(alignment: .leading) {
-                        Text(batch.folder.folderName).font(.headline)
+                        Text(batch.title).font(.headline)
                         Text(status).font(.subheadline).foregroundStyle(.secondary)
                     }
                     Spacer()
@@ -81,7 +81,7 @@ private struct CurrentUpload: View {
             Button("Stop upload", role: .destructive) { engine.remove(batch) }
             Button("Keep uploading", role: .cancel) {}
         } message: {
-            Text("Files already on your PC stay there.")
+            Text("Files that already arrived stay there.")
         }
     }
 
@@ -105,6 +105,9 @@ private struct CurrentUpload: View {
     private var status: String {
         if engine.problem != nil { return "Stopped" }
         if engine.paused { return "Paused" }
+        if let phone = batch.phone {
+            return engine.isReachable(batch) ? "Sending to iPhone" : "Waiting. Open Receive on \(phone.name)."
+        }
         if !connection.isConnected { return "Waiting for your PC" }
         return "Sending to your PC"
     }
@@ -144,15 +147,22 @@ private struct ActiveRow: View {
     }
 }
 
+private struct BatchBadge: View {
+    let batch: UploadBatch
+    var body: some View {
+        if batch.phone == nil { FolderBadge(path: batch.folder) } else { PhoneBadge() }
+    }
+}
+
 private struct QueuedBatch: View {
     let batch: UploadBatch
     @Environment(UploadEngine.self) private var engine
 
     var body: some View {
         HStack(spacing: 12) {
-            FolderBadge(path: batch.folder)
+            BatchBadge(batch: batch)
             VStack(alignment: .leading) {
-                Text(batch.folder.folderName).font(.headline)
+                Text(batch.title).font(.headline)
                 Text("Up next: \(batch.count), \(batch.totalBytes.fileSize)").font(.subheadline).foregroundStyle(.secondary)
             }
             Spacer()
@@ -171,9 +181,9 @@ private struct FinishedBatch: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(spacing: 12) {
-                FolderBadge(path: batch.folder)
+                BatchBadge(batch: batch)
                 VStack(alignment: .leading) {
-                    Text(batch.folder.folderName).font(.headline)
+                    Text(batch.title).font(.headline)
                     Text("\(batch.done) sent, \(batch.totalBytes.fileSize)").font(.subheadline).foregroundStyle(.secondary)
                 }
                 Spacer()

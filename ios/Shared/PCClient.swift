@@ -76,13 +76,12 @@ struct PCAddress: Hashable {
 /// Talks to the receiver. Requests are signed with the secret key; the key is never sent.
 final class PCClient: @unchecked Sendable {
     let address: PCAddress
-    private let key: SymmetricKey
+    private let signer: Signer
     private let session: URLSession
 
     init(address: PCAddress, key: String) {
         self.address = address
-        let clean = key.uppercased().filter { $0.isASCII && ($0.isLetter || $0.isNumber) }
-        self.key = SymmetricKey(data: Data(clean.utf8))
+        signer = Signer(key: key)
         let config = URLSessionConfiguration.ephemeral
         config.httpMaximumConnectionsPerHost = 6
         config.urlCache = nil
@@ -122,6 +121,9 @@ final class PCClient: @unchecked Sendable {
         var size: Int64
         var sha256: String
         var modifiedMs: Int64
+        /// Only used between iPhones, to rebuild a Live Photo from its files.
+        var group: String?
+        var role: String?
     }
     struct Offset: Codable { var offset: Int64 }
     struct Finished: Codable { var name: String }
@@ -133,6 +135,11 @@ final class PCClient: @unchecked Sendable {
     func finish(_ id: String) async throws -> String {
         let done: Finished = try await call("POST", "/v1/uploads/\(id)/finish", timeout: 1800)
         return done.name
+    }
+
+    /// Tells the other iPhone that every file of this photo has arrived.
+    func save(group: String, parts: Int) async throws {
+        let _: Finished = try await call("POST", "/v1/groups/\(group)/save?parts=\(parts)", timeout: 600)
     }
 
     typealias Transport = @Sendable (URLRequest, Data) async throws -> (Data, URLResponse)
@@ -198,7 +205,7 @@ final class PCClient: @unchecked Sendable {
     }
 
     private func sign(_ text: String) -> String {
-        Self.hex(HMAC<SHA256>.authenticationCode(for: Data(text.utf8), using: key))
+        signer.sign(text)
     }
 
     static func hex<S: Sequence>(_ bytes: S) -> String where S.Element == UInt8 {

@@ -25,7 +25,7 @@ targetTemplates:
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         PUSecret: $(PU_SECRET)
         PUAddress: $(PU_ADDRESS)
-        NSLocalNetworkUsageDescription: PC Upload sends your photos straight to your PC over your own Wi-Fi.
+        NSLocalNetworkUsageDescription: PC Upload sends your photos straight to your PC or another iPhone over your own Wi-Fi.
         NSBonjourServices: [_pcupload._tcp]
         NSAppTransportSecurity:
           NSAllowsArbitraryLoads: true
@@ -48,7 +48,7 @@ targets:
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
     info:
       properties:
-        NSPhotoLibraryUsageDescription: Choose photos and videos to send to your PC. Nothing is deleted unless you ask.
+        NSPhotoLibraryUsageDescription: Choose photos and videos to send, and save the ones you receive. Nothing is deleted unless you ask.
         UILaunchScreen: {}
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
         ITSAppUsesNonExemptEncryption: false

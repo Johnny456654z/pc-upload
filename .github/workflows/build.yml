@@ -104,12 +104,30 @@ jobs:
           cd ios && xcodebuild test-without-building -project PCUpload.xcodeproj -scheme PCUpload \
             -destination 'platform=iOS Simulator,name=iPhone 17' -derivedDataPath ../out \
             -parallel-testing-enabled NO -only-testing:UITests/UploadFlowTests/test2ShareFromPhotos 2>&1 | tee /tmp/shots/share-test.log | tail -40
+      - name: Send to another iPhone
+        if: always()
+        run: |
+          set -o pipefail
+          B=$(xcrun simctl list devices available -j | python3 -c "import json,sys; print([d['udid'] for r in json.load(sys.stdin)['devices'].values() for d in r if d['name']=='iPhone Air'][-1])")
+          xcrun simctl boot "$B" && xcrun simctl bootstatus "$B"
+          xcrun simctl install "$B" out/Build/Products/Debug-iphonesimulator/PCUpload.app
+          xcrun simctl privacy "$B" grant photos com.pcupload.app
+          xcrun simctl launch "$B" com.pcupload.app --receive
+          sleep 5 && xcrun simctl io "$B" screenshot /tmp/shots/19-receive-ready.png
+          FAILED=0
+          (cd ios && xcodebuild test-without-building -project PCUpload.xcodeproj -scheme PCUpload \
+            -destination 'platform=iOS Simulator,name=iPhone 17' -derivedDataPath ../out \
+            -parallel-testing-enabled NO -only-testing:UITests/UploadFlowTests/test3SendToAnotherPhone 2>&1 | tee /tmp/shots/phone-test.log | tail -40) || FAILED=1
+          xcrun simctl io "$B" screenshot /tmp/shots/24-receive-done.png
+          python3 tests/simulator_media.py check /tmp/media "$HOME/Library/Developer/CoreSimulator/Devices/$B/data/Media/DCIM"
+          xcrun simctl shutdown "$B"
+          exit $FAILED
       - name: Dark mode picture
         if: always()
         run: |
-          xcrun simctl ui booted appearance dark
-          xcrun simctl launch --terminate-running-process booted com.pcupload.app && sleep 6
-          xcrun simctl io booted screenshot /tmp/shots/11-dark.png
+          xcrun simctl ui "iPhone 17" appearance dark
+          xcrun simctl launch --terminate-running-process "iPhone 17" com.pcupload.app && sleep 6
+          xcrun simctl io "iPhone 17" screenshot /tmp/shots/11-dark.png
       - uses: actions/upload-artifact@v4
         if: always()
         with:

@@ -104,7 +104,7 @@ final class PickerModel {
 }
 
 struct PickerView: View {
-    let folder: String
+    let target: PickTarget
     @Environment(AppModel.self) private var app
     @Environment(UploadEngine.self) private var engine
     @Environment(\.dismiss) private var dismiss
@@ -124,7 +124,7 @@ struct PickerView: View {
                     ProgressView()
                 }
             }
-            .navigationTitle("Add to \(folder.folderName)")
+            .navigationTitle(target.title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
@@ -138,7 +138,7 @@ struct PickerView: View {
         }
         .task {
             if access == .notDetermined { access = await PHPhotoLibrary.requestAuthorization(for: .readWrite) }
-            if access == .authorized || access == .limited { model = PickerModel(sent: Set(engine.sent.keys)) }
+            if access == .authorized || access == .limited { model = PickerModel(sent: target.phone == nil ? Set(engine.sent.keys) : []) }
         }
     }
 
@@ -167,7 +167,7 @@ struct PickerView: View {
         @Bindable var model = model
         return HStack(spacing: 10) {
             Picker("Show", selection: $model.filter) {
-                ForEach(PickerModel.Filter.allCases) { Text($0.rawValue).tag($0) }
+                ForEach(PickerModel.Filter.allCases.filter { target.phone == nil || $0 != .new }) { Text($0.rawValue).tag($0) }
             }
             .pickerStyle(.segmented)
             Menu {
@@ -192,7 +192,7 @@ struct PickerView: View {
                 } else if model.selected.isEmpty {
                     Text("Tap photos, or drag across them")
                 } else {
-                    Text("Upload \(model.selected.count)").fontWeight(.semibold).monospacedDigit()
+                    Text("\(target.phone == nil ? "Upload" : "Send") \(model.selected.count)").fontWeight(.semibold).monospacedDigit()
                     Text(model.selectedBytes?.fileSize ?? "Working out the size").font(.caption).opacity(0.85)
                 }
             }
@@ -217,7 +217,7 @@ struct PickerView: View {
     private func start(_ model: PickerModel) {
         starting = true
         Task {
-            await engine.add(model.chosen, to: folder)
+            await engine.add(model.chosen, to: target.path, phone: target.phone)
             app.tab = .uploads
             dismiss()
         }

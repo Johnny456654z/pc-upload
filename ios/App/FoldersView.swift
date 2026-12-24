@@ -211,7 +211,7 @@ private struct UploadBanner: View {
         Button { model.tab = .uploads } label: {
             VStack(alignment: .leading, spacing: 10) {
                 HStack {
-                    Text(engine.paused ? "Paused" : "Sending to \(batch.folder.folderName)").font(.headline)
+                    Text(engine.paused ? "Paused" : "Sending to \(batch.title)").font(.headline)
                     Spacer()
                     Text(engine.fraction(batch), format: .percent.precision(.fractionLength(0))).monospacedDigit()
                     Image(systemName: "chevron.right").font(.footnote.bold()).foregroundStyle(.tertiary)
