@@ -49,17 +49,18 @@ static float field(float3 p, constant Scene &s) {
         d = blend(d, ball(p, float3(-0.48 + 0.06 * cos(t * 0.45), -0.12 + 0.08 * sin(t * 0.55), 0.0), 0.37, float2(1.0, 0.9)), 0.35);
     }
     float a = sin(3.1 * p.x + 1.7 * p.y + t) * sin(2.7 * p.y - 1.3 * p.z + t * 0.8) * sin(2.9 * p.z + 2.1 * p.x + t * 0.6);
-    float b = sin(6.3 * p.x - 4.1 * p.y + t * 1.1) * sin(5.2 * p.z + 5.7 * p.y + t * 0.9);
-    return d + ripple * (a + 0.35 * b);
+    float b = sin(4.6 * p.x - 4.1 * p.y + t * 1.1) * sin(5.2 * p.z + 5.7 * p.y + t * 0.9);
+    return d + ripple * (a + 0.12 * b);
 }
 
 static float3 reflected(float3 r, constant Scene &s) {
-    float w = r.y + 0.10 * sin(4.0 * r.x + 1.0) + 0.05 * sin(9.0 * r.x - 2.0 * r.z);
+    float w = r.y + 0.09 * sin(3.0 * r.x + 0.8) + 0.012 * sin(6.0 * r.x - 2.0 * r.z);
     float above = 0.05 + 0.95 * pow(1.0 - smoothstep(0.05, 0.95, w), 2.2);
     float below = 0.02 + 0.5 * pow(1.0 - smoothstep(-0.95, -0.12, w), 1.6);
     float window = smoothstep(0.55, 0.6, w) * (1.0 - smoothstep(0.74, 0.8, w)) * smoothstep(-0.7, -0.5, r.x) * (1.0 - smoothstep(0.5, 0.75, r.x));
     float edge = smoothstep(0.72, 0.95, abs(r.x)) * smoothstep(-0.6, -0.1, r.y) * 0.35;
-    float light = (w > 0.0 ? above : below) + window * 0.9 + edge;
+    float horizon = max(fwidth(w), 0.03);
+    float light = mix(below, above, smoothstep(-horizon, horizon, w)) + window * 0.9 + edge;
     float3 silver = light * float3(0.95, 0.98, 1.04);
     float u = saturate((w + 1.0) * 0.5) * 7.0;
     int i = int(min(u, 6.0));
@@ -74,21 +75,25 @@ fragment float4 chromeColour(Corner in [[stage_in]], constant Scene &s [[buffer(
     float2 uv = (in.position.xy - 0.5 * size) / (0.5 * min(size.x, size.y * wide)) * 1.14;
     uv.y = -uv.y;
 
-    float z = 1.15;
-    bool hit = false;
-    for (int i = 0; i < 40 && z > -1.1; i++) {
+    float z = 1.15, nearest = 9.0, at = z;
+    for (int i = 0; i < 44 && z > -1.1; i++) {
         float d = field(float3(uv, z), s);
-        if (d < 0.004) { hit = true; break; }
+        if (d < nearest) { nearest = d; at = z; }
+        if (d < 0.002) break;
         z -= d * 0.8;
     }
-    if (!hit) return float4(0.0, 0.0, 0.0, 1.0);
+    // A ray that just misses still gets part of the edge's colour, so the outline is smooth.
+    float pixel = 1.14 / (0.5 * min(size.x, size.y * wide));
+    float cover = 1.0 - smoothstep(0.004, 0.004 + pixel * 1.5, nearest);
 
-    float3 p = float3(uv, z);
+    float3 p = float3(uv, at);
     float2 e = float2(0.006, -0.006);
     float3 n = normalize(e.xyy * field(p + e.xyy, s) + e.yyx * field(p + e.yyx, s)
                        + e.yxy * field(p + e.yxy, s) + e.xxx * field(p + e.xxx, s));
-    float3 r = 2.0 * n.z * n - float3(0.0, 0.0, 1.0);
     float rim = pow(1.0 - saturate(n.z), 3.0);
+    // The very edge mirrors what is just inside it. Otherwise it catches a bright ring.
+    n.z = max(n.z, 0.2);
+    float3 r = 2.0 * n.z * n - float3(0.0, 0.0, 1.0);
     float3 c = reflected(r, s) * (1.0 - 0.35 * rim) + 0.25 * rim;
-    return float4(pow(saturate(c), float3(0.9)) * smoothstep(0.0, 0.16, n.z), 1.0);
+    return float4(pow(saturate(c), float3(0.9)) * cover, 1.0);
 }

@@ -21,19 +21,19 @@ permissions:
   contents: read
 
 env:
-  DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+  DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
   HOMEBREW_NO_AUTO_UPDATE: 1
   HOMEBREW_NO_INSTALL_CLEANUP: 1
 
 jobs:
   ipa:
     if: inputs.ipa
-    runs-on: macos-26
+    runs-on: xcode-27
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - run: brew install --quiet xcodegen
-      # Xcode 26 ships the compiler for the chrome shader separately.
+      # Xcode ships the compiler for the chrome shader separately.
       - run: xcrun metal --version || xcodebuild -downloadComponent MetalToolchain
       - name: Build
         run: |
@@ -66,12 +66,12 @@ jobs:
       fail-fast: false
       matrix:
         part: [pc, phones]
-    runs-on: macos-26
+    runs-on: xcode-27
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
       - run: brew install --quiet xcodegen
-      # Xcode 26 ships the compiler for the chrome shader separately.
+      # Xcode ships the compiler for the chrome shader separately.
       - run: xcrun metal --version || xcodebuild -downloadComponent MetalToolchain
       - name: Build
         run: |

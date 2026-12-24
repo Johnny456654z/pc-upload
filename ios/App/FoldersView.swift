@@ -28,17 +28,17 @@ struct FolderScreen: View {
     private var path: String { folder?.path ?? "" }
 
     var body: some View {
-        Group {
-            if let folder {
-                content
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background(.black)
-                    .navigationTitle(folder.name)
-                    .navigationBarTitleDisplayMode(.inline)
-            } else {
-                content.mainScreen(title: "Folders")
+        content
+            .navigationTitle(folder?.name ?? "PC")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar(removing: folder == nil ? .title : nil) // The PC's name is on the screen itself.
+            .toolbar {
+                if listing != nil {
+                    ToolbarItem(placement: .primaryAction) {
+                        Button("New folder", systemImage: "plus") { startNaming() }.accessibilityIdentifier("newFolder")
+                    }
+                }
             }
-        }
         .alert("New folder", isPresented: $naming) {
             TextField("Name", text: $newName)
             Button("Cancel", role: .cancel) {}
@@ -55,44 +55,42 @@ struct FolderScreen: View {
 
     @ViewBuilder private var content: some View {
         if let listing {
-            ScrollView {
-                VStack(spacing: 0) {
-                    if folder == nil {
-                        LiveChrome(place: .pc, busy: engine.isWorking).frame(height: 290).padding(.horizontal, -24)
-                        ScreenTitle(title: connection.info?.name ?? "Your PC",
-                                    detail: connection.info.map { "Connected, \($0.freeBytes.fileSize) free" } ?? "Reconnecting")
-                            .padding(.bottom, 20)
-                    }
-                    if let batch = engine.current { UploadBanner(batch: batch).padding(.vertical, 8) }
-                    if listing.folders.isEmpty, folder == nil {
-                        Text("Create your first folder, like Vacation or Family. It appears on your PC right away.")
-                            .font(.subheadline).foregroundStyle(Theme.quiet).multilineTextAlignment(.center).padding(.bottom, 12)
-                    }
-                    ForEach(listing.folders) { FolderRow(folder: $0, open: open) }
-                    Button { startNaming() } label: {
-                        HStack(spacing: 15) {
-                            SymbolTile(symbol: "plus")
-                            Text("New folder").font(.title3.weight(.semibold)).foregroundStyle(Theme.quiet)
-                            Spacer()
+            List {
+                if folder == nil {
+                    Section {
+                        LiveChrome(place: .pc, busy: engine.isWorking).frame(height: 250).plainRow()
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(connection.info?.name ?? "Your PC").font(.largeTitle.bold()).lineLimit(1).minimumScaleFactor(0.6)
+                            HStack(spacing: 7) {
+                                Circle().fill(connection.info == nil ? .orange : .green).frame(width: 8, height: 8)
+                                Text(connection.info.map { "Connected, \($0.freeBytes.fileSize) free" } ?? "Reconnecting")
+                                    .font(.subheadline).foregroundStyle(.secondary)
+                            }
                         }
-                        .frame(minHeight: 74)
-                        .contentShape(.rect)
+                        .accessibilityElement(children: .combine)
+                        .plainRow()
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityIdentifier("newFolder")
                 }
-                .padding(.horizontal, 24).padding(.bottom, 20)
+                if let batch = engine.current { Section { UploadBanner(batch: batch) } }
+                if listing.folders.isEmpty {
+                    Section {
+                        Text(folder == nil ? "Tap + to create your first folder, like Vacation or Family. It appears on your PC right away." : "No folders in here.")
+                            .font(.subheadline).foregroundStyle(.secondary)
+                    }
+                } else {
+                    Section { ForEach(listing.folders) { FolderRow(folder: $0, open: open) } }
+                }
             }
+            .contentMargins(.top, 0, for: .scrollContent)
             .refreshable { await load() }
             .safeAreaInset(edge: .bottom) {
                 if let folder {
                     Button { model.picking = PickTarget(path: folder.path) } label: {
-                        Text("Add to \(folder.name)").lineLimit(1).frame(maxWidth: .infinity)
+                        Text("Add photos to \(folder.name)").lineLimit(1).frame(maxWidth: .infinity)
                     }
                     .mainAction()
                     .accessibilityIdentifier("addMedia")
-                    .padding(.horizontal, 16).padding(.vertical, 10)
-                    .background(.black)
+                    .padding(.horizontal, 20).padding(.vertical, 10)
                 }
             }
         } else {
@@ -139,38 +137,28 @@ private struct FolderRow: View {
     @Environment(UploadEngine.self) private var engine
 
     var body: some View {
-        HStack(spacing: 0) {
-            Button { model.picking = PickTarget(path: folder.path) } label: {
-                HStack(spacing: 15) {
-                    FolderPicture(path: folder.path)
-                    Text(folder.name).font(.title3.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.7)
-                    Spacer(minLength: 8)
-                    if folder.files > 0 || folder.folders == 0 {
-                        Text(folder.files, format: .number).font(.subheadline).foregroundStyle(Theme.quiet).monospacedDigit()
-                    }
-                }
-                .frame(minHeight: 74)
-                .contentShape(.rect)
+        // A folder that has folders opens first. Any other goes straight to choosing photos.
+        Button { folder.folders > 0 ? open(folder) : pick() } label: {
+            HStack(spacing: 14) {
+                FolderPicture(path: folder.path)
+                Text(folder.name).foregroundStyle(Color.primary).lineLimit(1)
+                Spacer(minLength: 8)
+                Text(folder.files, format: .number).foregroundStyle(Color.secondary).monospacedDigit()
+                Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(Color(.tertiaryLabel))
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel(folder.name)
-            .accessibilityValue("\(folder.files) files")
-            .accessibilityHint("Choose photos to send here")
-            .accessibilityIdentifier("folder-\(folder.name)")
-            if folder.folders > 0 {
-                Button { open(folder) } label: {
-                    Image(systemName: "chevron.right").font(.subheadline.bold()).foregroundStyle(Theme.quiet)
-                        .frame(width: 44, height: 74, alignment: .trailing).contentShape(.rect)
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Folders in \(folder.name)")
-            }
+            .contentShape(.rect)
         }
+        .accessibilityLabel(folder.name)
+        .accessibilityValue("\(folder.files) files")
+        .accessibilityHint(folder.folders > 0 ? "Opens the folder" : "Choose photos to send here")
+        .accessibilityIdentifier("folder-\(folder.name)")
         .contextMenu {
-            Button("Add photos", systemImage: "plus") { model.picking = PickTarget(path: folder.path) }
+            Button("Add photos", systemImage: "photo.badge.plus") { pick() }
             Button("Open folder", systemImage: "folder") { open(folder) }
         }
     }
+
+    private func pick() { model.picking = PickTarget(path: folder.path) }
 }
 
 /// The last photo you sent there, or a plain folder until there is one.
@@ -181,34 +169,22 @@ struct FolderPicture: View {
     var body: some View {
         ZStack {
             SymbolTile(symbol: "folder.fill")
-            if let photo = engine.lastPhoto[path] { Thumbnail(assetID: photo, size: 52, placeholder: .clear) }
+            if let photo = engine.lastPhoto[path] { Thumbnail(assetID: photo, size: 40, placeholder: .clear) }
         }
     }
 }
 
-/// The big name under the metal.
+/// A centred title and explanation, under the metal.
 struct ScreenTitle: View {
     let title: String
     let detail: String
 
     var body: some View {
         VStack(spacing: 5) {
-            Text(title).font(.system(size: 30, weight: .bold)).lineLimit(1).minimumScaleFactor(0.5)
-            Text(detail).font(.subheadline).foregroundStyle(Theme.quiet).multilineTextAlignment(.center)
+            Text(title).font(.title2.bold())
+            Text(detail).font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
         }
         .frame(maxWidth: .infinity)
-    }
-}
-
-extension View {
-    /// A tab's own screen: black, with the metal at the top instead of a title bar.
-    func mainScreen(title: String) -> some View {
-        frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(.black)
-            // Keeps scrolled content from showing behind the clock.
-            .safeAreaInset(edge: .top, spacing: 0) { Color.black.frame(height: 1).background(.black, ignoresSafeAreaEdges: .top) }
-            .navigationTitle(title)
-            .toolbar(.hidden, for: .navigationBar)
     }
 }
 
@@ -227,9 +203,9 @@ private struct UploadBanner: View {
                 }
                 ProgressView(value: engine.fraction(batch))
             }
-            .card()
+            .foregroundStyle(Color.primary)
+            .padding(.vertical, 4)
         }
-        .buttonStyle(.plain)
     }
 }
 

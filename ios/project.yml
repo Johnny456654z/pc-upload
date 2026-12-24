@@ -24,8 +24,6 @@ targetTemplates:
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         PUAddress: $(PU_ADDRESS)
         UIUserInterfaceStyle: Dark
-        # Keeps our flat black bars instead of the system glass.
-        UIDesignRequiresCompatibility: true
         NSLocalNetworkUsageDescription: PC Upload sends your photos straight to your PC or another iPhone over your own Wi-Fi.
         NSBonjourServices: [_pcupload._tcp]
         NSAppTransportSecurity:

@@ -12,47 +12,49 @@ struct PhonesView: View {
     var body: some View {
         @Bindable var model = model
         NavigationStack {
-            ScrollView {
-                VStack(spacing: 0) {
-                    LiveChrome(place: .phones, busy: connecting != nil).frame(height: 270)
-                    ScreenTitle(title: "iPhones", detail: nearby.phones.isEmpty ? "Looking for iPhones" : "\(nearby.phones.count) nearby")
-                        .padding(.bottom, 24)
+            List {
+                Section { LiveChrome(place: .phones, busy: connecting != nil).frame(height: 220).plainRow() }
+                Section {
                     if nearby.phones.isEmpty {
-                        Text("On the other iPhone, open PC Upload and tap Receive. Both need to be on the same Wi-Fi.")
-                            .font(.subheadline).foregroundStyle(Theme.quiet).multilineTextAlignment(.center).padding(.horizontal, 12)
+                        HStack(spacing: 12) {
+                            ProgressView()
+                            Text("Looking for iPhones").foregroundStyle(.secondary)
+                        }
                     }
                     ForEach(nearby.phones) { phone in
                         Button { connect(phone) } label: {
-                            HStack(spacing: 15) {
+                            HStack(spacing: 14) {
                                 SymbolTile(symbol: "iphone")
-                                Text(phone.name).font(.title3.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.7)
+                                Text(phone.name).foregroundStyle(Color.primary).lineLimit(1)
                                 Spacer()
-                                Text("Ready").font(.subheadline).foregroundStyle(Theme.quiet)
+                                Text("Ready").foregroundStyle(Color.secondary)
+                                Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(Color(.tertiaryLabel))
                             }
-                            .frame(minHeight: 74)
                             .contentShape(.rect)
                         }
-                        .buttonStyle(.plain)
                         .accessibilityIdentifier("phone-\(phone.name)")
                     }
+                } header: {
+                    Text("Nearby")
+                } footer: {
+                    Text("On the other iPhone, open PC Upload and tap Receive. Both need to be on the same Wi-Fi.")
                 }
-                .padding(.horizontal, 24).padding(.bottom, 20)
+                Section {
+                    Button { model.receiving = true } label: { Text("Receive on This iPhone").fontWeight(.semibold).frame(maxWidth: .infinity) }
+                        .quietAction()
+                        .accessibilityIdentifier("receive")
+                        .plainRow()
+                }
             }
-            .safeAreaInset(edge: .bottom) {
-                Button { model.receiving = true } label: { Text("Receive on this iPhone").frame(maxWidth: .infinity) }
-                    .quietAction()
-                    .accessibilityIdentifier("receive")
-                    .padding(.horizontal, 16).padding(.vertical, 10)
-                    .background(.black)
-            }
-            .mainScreen(title: "iPhones")
+            .contentMargins(.top, 0, for: .scrollContent)
+            .navigationTitle("iPhones")
         }
-        .fullScreenCover(isPresented: $model.receiving) { ReceiveView().appStyle() }
+        .fullScreenCover(isPresented: $model.receiving) { ReceiveView() }
         .sheet(item: Binding(get: { nearby.asking }, set: { if $0 == nil { stop() } }), onDismiss: {
             askingIsOpen = false
             openPicker()
         }) { candidate in
-            AskingView(candidate: candidate, cancel: stop).appStyle().presentationDetents([.medium, .large])
+            AskingView(candidate: candidate, cancel: stop).presentationDetents([.medium, .large])
                 .onAppear { askingIsOpen = true }
         }
         .alert("Couldn't connect", isPresented: Binding(get: { problem != nil }, set: { if !$0 { problem = nil } })) {
@@ -128,7 +130,7 @@ struct ReceiveView: View {
         VStack(spacing: 16) {
             LiveChrome(place: .receiving, busy: busy).frame(height: 270).padding(.horizontal, -20)
             Text(title(busy: busy)).font(.title.bold()).accessibilityIdentifier("receiveStatus")
-            Text(detail).foregroundStyle(Theme.quiet)
+            Text(detail).foregroundStyle(.secondary)
             if receiver.state == .noPhotoAccess {
                 Button("Open iPhone Settings") { openURL(URL(string: UIApplication.openSettingsURLString)!) }.mainAction()
             }
@@ -143,12 +145,12 @@ struct ReceiveView: View {
                         Task { await receiver.restart() }
                     }
             }
-            .card()
+            .padding(16)
+            .background(Color(.secondarySystemBackground), in: .rect(cornerRadius: 26, style: .continuous))
         }
         .multilineTextAlignment(.center)
         .padding(20)
         .frame(maxWidth: .infinity)
-        .background(.black)
     }
 
     private func title(busy: Bool) -> String {

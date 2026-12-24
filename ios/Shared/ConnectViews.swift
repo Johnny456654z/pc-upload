@@ -20,7 +20,6 @@ struct FoundPCs: View {
         .multilineTextAlignment(.center)
         .padding(24)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(.black)
     }
 }
 
@@ -43,6 +42,5 @@ struct AskingView: View {
         .multilineTextAlignment(.center)
         .padding(24)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(.black)
     }
 }

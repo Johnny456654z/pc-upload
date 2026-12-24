@@ -18,8 +18,8 @@ float field(float3 p)
     }
     float t = View.z;
     float3 a = sin(float3(3.1 * p.x + 1.7 * p.y + t, 2.7 * p.y - 1.3 * p.z + t * 0.8, 2.9 * p.z + 2.1 * p.x + t * 0.6));
-    float2 b2 = sin(float2(6.3 * p.x - 4.1 * p.y + t * 1.1, 5.2 * p.z + 5.7 * p.y + t * 0.9));
-    return d + View.w * (a.x * a.y * a.z + 0.35 * b2.x * b2.y);
+    float2 b2 = sin(float2(4.6 * p.x - 4.1 * p.y + t * 1.1, 5.2 * p.z + 5.7 * p.y + t * 0.9));
+    return d + View.w * (a.x * a.y * a.z + 0.12 * b2.x * b2.y);
 }
 
 float4 main(float2 at : TEXCOORD) : COLOR
@@ -47,11 +47,11 @@ float4 main(float2 at : TEXCOORD) : COLOR
     float3 r = 2 * n.z * n - float3(0, 0, 1);
     float turned = 1 - saturate(n.z), rim = turned * turned * turned;
 
-    float w = r.y + 0.10 * sin(4 * r.x + 1) + 0.05 * sin(9 * r.x - 2 * r.z);
+    float w = r.y + 0.09 * sin(3 * r.x + 0.8) + 0.012 * sin(6 * r.x - 2 * r.z);
     float above = 0.05 + 0.95 * pow(saturate(1 - smoothstep(0.05, 0.95, w)), 2.2);
     float below = 0.02 + 0.5 * pow(saturate(1 - smoothstep(-0.95, -0.12, w)), 1.6);
     float pane = smoothstep(0.55, 0.6, w) * (1 - smoothstep(0.74, 0.8, w)) * smoothstep(-0.7, -0.5, r.x) * (1 - smoothstep(0.5, 0.75, r.x));
-    float horizon = max(fwidth(w), 0.0001);
+    float horizon = max(fwidth(w), 0.03);
     float light = lerp(below, above, smoothstep(-horizon, horizon, w)) + pane * 0.9 + smoothstep(0.72, 0.95, abs(r.x)) * smoothstep(-0.6, -0.1, r.y) * 0.35;
 
     float u = saturate((w + 1) * 0.5) * 7;

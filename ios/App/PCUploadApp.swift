@@ -29,39 +29,8 @@ struct PickTarget: Identifiable {
 
 final class AppDelegate: NSObject, UIApplicationDelegate {
     func application(_ application: UIApplication, didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
-        Self.styleBars()
         AppModel.shared.engine.restore()
         return true
-    }
-
-    /// Flat black bars with the same wide lettering as the rest of the app.
-    private static func styleBars() {
-        let quiet = UIColor(white: 0.52, alpha: 1)
-        let tabs = UITabBarAppearance()
-        tabs.configureWithOpaqueBackground()
-        tabs.backgroundColor = .black
-        tabs.shadowColor = .clear
-        let font = UIFont.systemFont(ofSize: 10, weight: .semibold, width: .expanded)
-        let item = tabs.stackedLayoutAppearance
-        item.normal.iconColor = quiet
-        item.normal.titleTextAttributes = [.foregroundColor: quiet, .font: font]
-        item.selected.iconColor = .white
-        item.selected.titleTextAttributes = [.foregroundColor: UIColor.white, .font: font]
-        for state in [item.normal, item.selected] {
-            state.badgeBackgroundColor = .white
-            state.badgeTextAttributes = [.foregroundColor: UIColor.black]
-        }
-        UITabBar.appearance().standardAppearance = tabs
-        UITabBar.appearance().scrollEdgeAppearance = tabs
-
-        let top = UINavigationBarAppearance()
-        top.configureWithOpaqueBackground()
-        top.backgroundColor = .black
-        top.shadowColor = .clear
-        top.titleTextAttributes = [.foregroundColor: UIColor.white, .font: UIFont.systemFont(ofSize: 18, weight: .bold, width: .expanded)]
-        UINavigationBar.appearance().standardAppearance = top
-        UINavigationBar.appearance().scrollEdgeAppearance = top
-        UINavigationBar.appearance().compactAppearance = top
     }
 
     func application(_ application: UIApplication, handleEventsForBackgroundURLSession identifier: String, completionHandler: @escaping () -> Void) {
@@ -110,15 +79,14 @@ struct RootView: View {
                 .tabItem { Label("iPhones", systemImage: "iphone") }
                 .tag(AppModel.Tab.phones)
             UploadsView()
-                .tabItem { Label("Uploads", systemImage: "arrow.up") }
+                .tabItem { Label("Uploads", systemImage: "arrow.up.circle") }
                 .badge(model.engine.remaining)
                 .tag(AppModel.Tab.uploads)
             SettingsView()
-                .tabItem { Label("Settings", systemImage: "slider.horizontal.3") }
+                .tabItem { Label("Settings", systemImage: "gearshape") }
                 .tag(AppModel.Tab.settings)
         }
-        .fullScreenCover(item: $model.picking) { PickerView(target: $0).appStyle() }
-        .appStyle()
+        .fullScreenCover(item: $model.picking) { PickerView(target: $0)}
         .task(id: phase) {
             guard phase == .active else { return }
             while !Task.isCancelled {

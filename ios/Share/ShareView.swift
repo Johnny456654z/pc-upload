@@ -16,11 +16,11 @@ struct ShareView: View {
             .navigationDestination(for: RemoteFolder.self) { FolderChooser(model: model, parent: $0) }
             .toolbar {
                 if model.stage != .done {
-                    ToolbarItem(placement: .cancellationAction) { Button("Cancel") { model.cancel() } }
+                    ToolbarItem(placement: .cancellationAction) { Button("Cancel", systemImage: "xmark") { model.cancel() } }
                 }
             }
         }
-        .appStyle()
+        .preferredColorScheme(.dark)
         .task {
             model.nearby.start()
             await model.connection.connect()
@@ -57,7 +57,6 @@ private struct FolderChooser: View {
                     }
                     if let problem { Text(problem).foregroundStyle(.orange) }
                 }
-                .scrollContentBackground(.hidden)
             } else if case .found(let candidates) = model.connection.state {
                 FoundPCs(connection: model.connection, candidates: candidates)
             } else if case .failed(let error) = model.connection.state {
@@ -71,7 +70,6 @@ private struct FolderChooser: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(.black)
         .safeAreaInset(edge: .bottom) {
             if asking == nil, folders != nil || !phones.isEmpty {
                 Button { model.start() } label: {
@@ -208,6 +206,5 @@ private struct SendingView: View {
         .multilineTextAlignment(.center)
         .padding(24)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(.black)
     }
 }

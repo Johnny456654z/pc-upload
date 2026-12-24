@@ -7,27 +7,33 @@ struct UploadsView: View {
 
     var body: some View {
         NavigationStack {
-            ScrollView {
-                VStack(spacing: 14) {
-                    if let current = engine.current {
-                        CurrentUpload(batch: current)
-                        ForEach(engine.batches.filter { !$0.isFinished && $0.id != current.id }) { QueuedBatch(batch: $0) }
-                    } else {
-                        LiveChrome(place: .uploads, drops: arrived, photo: lastSent).frame(height: 380).padding(.horizontal, -16)
-                        if let last = engine.batches.last {
-                            ScreenTitle(title: last.failed == 0 ? "All sent" : "\(last.done) of \(last.count) sent", detail: "To \(last.title)")
-                                .padding(.bottom, 14)
-                        } else {
+            List {
+                Section {
+                    LiveChrome(place: .uploads, busy: engine.isWorking, drops: arrived, photo: photo).frame(height: 300).plainRow()
+                    if engine.batches.isEmpty {
+                        VStack(spacing: 18) {
                             ScreenTitle(title: "No uploads yet", detail: "Pick a folder on your PC, or another iPhone, and add some photos.")
-                            Button("Choose a folder") { model.tab = .folders }.mainAction().padding(.top, 14)
+                            Button("Choose a Folder") { model.tab = .folders }.mainAction()
                         }
+                        .plainRow()
                     }
-                    ForEach(engine.batches.filter(\.isFinished).reversed()) { FinishedBatch(batch: $0) }
                 }
-                .padding(.horizontal, 16).padding(.bottom, 20)
+                if let current = engine.current { CurrentUpload(batch: current) }
+                let queued = engine.batches.filter { !$0.isFinished && $0.id != engine.current?.id }
+                if !queued.isEmpty { Section("Up Next") { ForEach(queued) { QueuedBatch(batch: $0) } } }
+                let finished = engine.batches.filter(\.isFinished)
+                if !finished.isEmpty { Section("Finished") { ForEach(finished.reversed()) { FinishedBatch(batch: $0) } } }
             }
-            .mainScreen(title: "Uploads")
+            .contentMargins(.top, 0, for: .scrollContent)
+            .navigationTitle("Uploads")
         }
+    }
+
+    /// The photo on its way right now gives the metal its colours.
+    private var photo: String? {
+        guard let batch = engine.current else { return lastSent }
+        let mine = engine.active.filter { $0.batch == batch.id }
+        return (mine.first { $0.phase == .sending } ?? mine.first)?.assetID ?? batch.items.last { $0.state == .done }?.assetID
     }
 
     private var arrived: Int { engine.batches.reduce(0) { $0 + $1.done } }
@@ -41,53 +47,42 @@ private struct CurrentUpload: View {
     @State private var confirmingCancel = false
 
     var body: some View {
-        VStack(spacing: 14) {
-            VStack(spacing: 0) {
-                Text(batch.title).font(.title3.bold()).lineLimit(1).padding(.top, 14)
-                LiveChrome(place: .uploads, busy: engine.isWorking, drops: batch.done, photo: photo).frame(height: 380).padding(.horizontal, -16)
-                Text(engine.fraction(batch), format: .percent.precision(.fractionLength(0)))
-                    .font(.system(size: 84, weight: .bold)).monospacedDigit().tracking(-4)
-                    .lineLimit(1).minimumScaleFactor(0.6)
-                    .contentTransition(.numericText())
-                    .animation(.smooth, value: engine.fraction(batch))
-                    .accessibilityIdentifier("percent")
-                Text(status).foregroundStyle(Theme.quiet).multilineTextAlignment(.center).padding(.top, 6)
+        Section {
+            VStack(alignment: .leading, spacing: 12) {
                 HStack(spacing: 12) {
-                    Button(engine.paused ? "Resume" : "Pause") { engine.paused ? engine.resume() : engine.pause() }.quietAction()
-                    Button("Cancel") { confirmingCancel = true }.quietAction()
-                }
-                .padding(.top, 22)
-            }
-            .padding(.bottom, 14)
-
-            if let problem = engine.problem {
-                Label(problem, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange).card()
-            }
-            if !engine.active.isEmpty {
-                VStack(spacing: 14) {
-                    HStack {
-                        Text("\(engine.sentBytes(batch).fileSize) of \(batch.totalBytes.fileSize)")
-                        Spacer()
-                        if engine.speed > 50_000 { Text("\(Int64(engine.speed).fileSize)/s") }
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(batch.title).font(.headline).lineLimit(1)
+                        Text(status).font(.subheadline).foregroundStyle(.secondary)
                     }
-                    .font(.caption).foregroundStyle(Theme.quiet).monospacedDigit()
-                    ForEach(engine.active) { ActiveRow(upload: $0) }
+                    Spacer(minLength: 0)
+                    Button(engine.paused ? "Resume" : "Pause", systemImage: engine.paused ? "play.fill" : "pause.fill") {
+                        engine.paused ? engine.resume() : engine.pause()
+                    }
+                    .labelStyle(.iconOnly).quietAction().buttonBorderShape(.circle)
                 }
-                .card()
+                ProgressView(value: engine.fraction(batch))
+                HStack {
+                    Text(engine.fraction(batch), format: .percent.precision(.fractionLength(0))).accessibilityIdentifier("percent")
+                    Spacer()
+                    if engine.speed > 50_000 { Text("\(Int64(engine.speed).fileSize)/s") }
+                }
+                .font(.footnote).foregroundStyle(.secondary).monospacedDigit()
             }
+            .padding(.vertical, 6)
+            if let problem = engine.problem {
+                Label(problem, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+            }
+            ForEach(engine.active) { ActiveRow(upload: $0) }
+            Button("Stop Upload", role: .destructive) { confirmingCancel = true }
+                .confirmationDialog("Stop this upload?", isPresented: $confirmingCancel, titleVisibility: .visible) {
+                    Button("Stop upload", role: .destructive) { engine.remove(batch) }
+                    Button("Keep uploading", role: .cancel) {}
+                } message: {
+                    Text("Files that already arrived stay there.")
+                }
+        } footer: {
+            Text("\(engine.sentBytes(batch).fileSize) of \(batch.totalBytes.fileSize)").monospacedDigit()
         }
-        .confirmationDialog("Stop this upload?", isPresented: $confirmingCancel, titleVisibility: .visible) {
-            Button("Stop upload", role: .destructive) { engine.remove(batch) }
-            Button("Keep uploading", role: .cancel) {}
-        } message: {
-            Text("Files that already arrived stay there.")
-        }
-    }
-
-    /// The photo on its way right now gives the metal its colours.
-    private var photo: String? {
-        let mine = engine.active.filter { $0.batch == batch.id }
-        return (mine.first { $0.phase == .sending } ?? mine.first)?.assetID ?? batch.items.last { $0.state == .done }?.assetID
     }
 
     private var status: String {
@@ -137,13 +132,12 @@ private struct QueuedBatch: View {
             BatchBadge(batch: batch)
             VStack(alignment: .leading) {
                 Text(batch.title).font(.headline)
-                Text("Up next: \(batch.count), \(batch.totalBytes.fileSize)").font(.subheadline).foregroundStyle(.secondary)
+                Text("\(batch.count) items, \(batch.totalBytes.fileSize)").font(.subheadline).foregroundStyle(.secondary)
             }
             Spacer()
-            Button("Remove", systemImage: "xmark") { engine.remove(batch) }
-                .labelStyle(.iconOnly).buttonStyle(.bordered).buttonBorderShape(.circle).tint(.white)
         }
-        .card()
+        .swipeActions { Button("Remove", role: .destructive) { engine.remove(batch) } }
+        .contextMenu { Button("Remove", systemImage: "trash", role: .destructive) { engine.remove(batch) } }
     }
 }
 
@@ -162,7 +156,7 @@ private struct FinishedBatch: View {
                 }
                 Spacer()
                 Image(systemName: batch.failed == 0 ? "checkmark.circle.fill" : "exclamationmark.circle.fill")
-                    .font(.title2).foregroundStyle(batch.failed == 0 ? AnyShapeStyle(.tint) : AnyShapeStyle(.orange))
+                    .font(.title2).foregroundStyle(batch.failed == 0 ? .green : .orange)
                     .accessibilityLabel(batch.failed == 0 ? "All sent and checked" : "Some didn't send")
                     .accessibilityIdentifier("batchDone")
             }
@@ -177,11 +171,13 @@ private struct FinishedBatch: View {
                 Button { deleteFromPhone() } label: {
                     Label("Free up space on iPhone", systemImage: "trash").font(.subheadline.weight(.medium))
                 }
+                .buttonStyle(.borderless)
                 Text("Moves \(canDelete.count) checked items to Recently Deleted. Your iPhone asks first.")
                     .font(.caption).foregroundStyle(.secondary)
             }
         }
-        .card()
+        .padding(.vertical, 2)
+        .swipeActions { Button("Remove") { engine.remove(batch) } }
         .contextMenu { Button("Remove from list", systemImage: "xmark") { engine.remove(batch) } }
         .task(id: batch.done) { canDelete = engine.deletable(batch) }
     }
@@ -198,7 +194,7 @@ private struct FinishedBatch: View {
 
 struct Thumbnail: View {
     let assetID: String
-    var size: CGFloat = 44
+    var size: CGFloat = 40
     var placeholder = Color(.tertiarySystemFill)
     @State private var image: UIImage?
 
@@ -206,7 +202,7 @@ struct Thumbnail: View {
         placeholder
             .overlay { if let image { Image(uiImage: image).resizable().scaledToFill() } }
             .frame(width: size, height: size)
-            .clipShape(.rect(cornerRadius: size * 0.29, style: .continuous))
+            .clipShape(.rect(cornerRadius: size * 0.22, style: .continuous))
             .accessibilityHidden(true)
             .task(id: assetID) {
                 guard let asset = PhotoLibrary.asset(assetID) else { return }

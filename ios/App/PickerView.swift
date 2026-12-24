@@ -125,14 +125,14 @@ struct PickerView: View {
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(.black)
             .navigationTitle(target.title)
+            .barSubtitle(subtitle)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel", systemImage: "xmark") { dismiss() } }
                 if let model, !model.assets.isEmpty {
                     ToolbarItem(placement: .primaryAction) {
-                        Button(model.allSelected ? "Clear all" : "Select all") { model.toggleAll() }
+                        Button(model.allSelected ? "Clear All" : "Select All") { model.toggleAll() }
                             .accessibilityIdentifier("selectAll")
                     }
                 }
@@ -144,68 +144,71 @@ struct PickerView: View {
         }
     }
 
+    private var subtitle: String {
+        guard let model else { return "" }
+        guard !model.selected.isEmpty else { return model.album?.title ?? "" }
+        return "\(model.selected.count) selected" + (model.selectedBytes.map { ", \($0.fileSize)" } ?? "")
+    }
+
     private func picker(_ model: PickerModel) -> some View {
-        VStack(spacing: 0) {
-            filters(model)
-            if access == .limited {
-                Button("You've only shared some photos. Allow all of them") { openURL(URL(string: UIApplication.openSettingsURLString)!) }
-                    .font(.subheadline).padding(.bottom, 10)
-            }
+        ZStack {
+            // The photos run edge to edge, under the glass.
+            PhotoGrid(model: model, contentVersion: model.contentVersion, selectionVersion: model.selectionVersion)
+                .ignoresSafeArea()
             if model.isLoaded && model.assets.isEmpty {
                 ContentUnavailableView(
                     model.filter == .new ? "Everything here is sent" : "Nothing here",
                     systemImage: model.filter == .new ? "checkmark.circle" : "photo.on.rectangle")
-                    .frame(maxHeight: .infinity)
-            } else {
-                PhotoGrid(model: model, contentVersion: model.contentVersion, selectionVersion: model.selectionVersion)
-                    .padding(.horizontal, 10)
-                    .ignoresSafeArea(edges: .bottom)
             }
         }
-        .safeAreaInset(edge: .bottom) { uploadBar(model) }
+        .solidBarBeforeGlass()
+        .safeAreaInset(edge: .bottom) { bottomBar(model) }
         .task(id: "\(model.filter.rawValue)-\(model.album?.id ?? "")") { await model.load() }
+    }
+
+    private func bottomBar(_ model: PickerModel) -> some View {
+        VStack(spacing: 10) {
+            if access == .limited {
+                Button("Only some photos are shared. Allow all") { openURL(URL(string: UIApplication.openSettingsURLString)!) }
+                    .font(.subheadline).quietAction()
+            }
+            HStack(spacing: 10) {
+                filters(model)
+                Button { start(model) } label: {
+                    Group {
+                        if starting { ProgressView() } else {
+                            Text(model.selected.isEmpty ? "Select Photos" : "Send \(model.selected.count)").fontWeight(.semibold).monospacedDigit()
+                        }
+                    }
+                    .frame(maxWidth: .infinity)
+                }
+                .mainAction()
+                .disabled(model.selected.isEmpty || starting)
+                .accessibilityIdentifier("upload")
+            }
+        }
+        .padding(.horizontal, 20).padding(.vertical, 10)
     }
 
     private func filters(_ model: PickerModel) -> some View {
         @Bindable var model = model
-        return HStack(spacing: 10) {
+        let filtering = model.filter != .all || model.album != nil
+        return Menu {
             Picker("Show", selection: $model.filter) {
                 ForEach(PickerModel.Filter.allCases.filter { target.phone == nil || $0 != .new }) { Text($0.rawValue).tag($0) }
             }
-            .pickerStyle(.segmented)
-            Menu {
-                Picker("Album", selection: $model.album) {
-                    Text("Whole library").tag(PickerModel.Album?.none)
-                    ForEach(model.albums) { Text($0.title).tag(PickerModel.Album?.some($0)) }
-                }
-            } label: {
-                Image(systemName: model.album == nil ? "rectangle.stack" : "rectangle.stack.fill")
-                    .font(.title3).frame(width: 40, height: 36)
+            Picker("Album", selection: $model.album) {
+                Text("Whole library").tag(PickerModel.Album?.none)
+                ForEach(model.albums) { Text($0.title).tag(PickerModel.Album?.some($0)) }
             }
-            .accessibilityLabel(model.album.map { "Album: \($0.title)" } ?? "Choose album")
+            .pickerStyle(.menu)
+        } label: {
+            Image(systemName: filtering ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease")
         }
-        .padding(.horizontal, 16).padding(.vertical, 10)
-    }
-
-    private func uploadBar(_ model: PickerModel) -> some View {
-        Button { start(model) } label: {
-            VStack(spacing: 1) {
-                if starting {
-                    ProgressView()
-                } else if model.selected.isEmpty {
-                    Text("Tap photos, or drag across them")
-                } else {
-                    Text("Send \(model.selected.count)").monospacedDigit()
-                    Text(model.selectedBytes?.fileSize ?? "Working out the size").font(.caption).opacity(0.7)
-                }
-            }
-            .frame(maxWidth: .infinity, minHeight: 34)
-        }
-        .mainAction()
-        .disabled(model.selected.isEmpty || starting)
-        .accessibilityIdentifier("upload")
-        .padding(.horizontal, 16).padding(.bottom, 10).padding(.top, 30)
-        .background { LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .center).ignoresSafeArea() }
+        .quietAction()
+        .buttonBorderShape(.circle)
+        .accessibilityLabel("Filter")
+        .accessibilityValue([model.filter.rawValue, model.album?.title].compactMap { $0 }.joined(separator: ", "))
     }
 
     private var noAccess: some View {
