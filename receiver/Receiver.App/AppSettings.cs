@@ -4,7 +4,7 @@ using Microsoft.Win32;
 
 namespace Receiver.App;
 
-/// <summary>Stored in receiver.json beside the program, so the whole thing can be moved as one folder.</summary>
+/// <summary>Kept in this person's own app data folder, so the program is one file that can sit anywhere.</summary>
 public sealed class AppSettings
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { WriteIndented = true };
@@ -15,16 +15,28 @@ public sealed class AppSettings
     public int Port { get; set; } = 47800;
     public string PcName { get; set; } = "";
 
-    private static string FilePath => Path.Combine(AppContext.BaseDirectory, "receiver.json");
+    private static readonly string FilePath = DataFile("receiver.json");
 
     /// <summary>Which iPhones have been allowed.</summary>
-    public static string AllowedPath => Path.Combine(AppContext.BaseDirectory, "allowed-iphones.json");
+    public static readonly string AllowedPath = DataFile("allowed-iphones.json");
+
+    private static string DataFile(string name)
+    {
+        var folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "PC Upload Receiver");
+        Directory.CreateDirectory(folder);
+        var file = Path.Combine(folder, name);
+        // Earlier versions kept these beside the program.
+        var old = Path.Combine(AppContext.BaseDirectory, name);
+        try { if (!File.Exists(file) && File.Exists(old)) File.Move(old, file); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        return file;
+    }
 
     public static AppSettings Load()
     {
         AppSettings s;
         try { s = JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(FilePath), Json) ?? new(); }
-        catch (FileNotFoundException) { s = new(); }
+        catch (Exception e) when (e is FileNotFoundException or JsonException) { s = new(); }
         if (string.IsNullOrWhiteSpace(s.PcName)) s.PcName = Environment.MachineName;
         return s;
     }

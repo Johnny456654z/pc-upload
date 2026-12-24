@@ -48,7 +48,7 @@ public partial class MainWindow : Window
         Photos.ItemsSource = _contents.Rows;
         AutoStart.IsChecked = AppSettings.StartsWithWindows;
         _timer.Tick += (_, _) => Refresh();
-        PreviewKeyDown += (_, e) => { if (e.Key == Key.Escape && _asking is null) ClosePanel(this, e); };
+        PreviewKeyDown += (_, e) => { if (e.Key == Key.Escape && _asking is null && !_blocked) ClosePanel(this, e); };
         ShowSetup();
         ShowDevices();
     }
@@ -92,12 +92,30 @@ public partial class MainWindow : Window
         _blocked = Firewall.IsBlocking(_settings.Port);
     }
 
+    /// <summary>Nothing can arrive until this is answered, so it stays in front of everything.</summary>
+    private void ShowBlocked()
+    {
+        var showing = Blocked.Visibility == Visibility.Visible;
+        if (_blocked == showing) return;
+        if (!_blocked)
+        {
+            Blocked.Visibility = Visibility.Collapsed;
+            if (_asking is null) Veil.Visibility = Visibility.Collapsed;
+            return;
+        }
+        BlockedDetail.Text = "Windows Firewall is blocking it, so PC Upload can't work yet. Press Allow, then Yes when Windows asks. You only need to do this once.";
+        ShowPanel(Blocked);
+        NeedsAttention?.Invoke();
+        FirewallButton.Focus();
+    }
+
     private async void AllowInFirewall(object sender, RoutedEventArgs e)
     {
         FirewallButton.IsEnabled = false;
         await Firewall.AskWindowsAsync(_settings.Port);
         FirewallButton.IsEnabled = true;
         CheckFirewall();
+        if (_blocked) BlockedDetail.Text = "It's still blocked. Press Allow again, and choose Yes when Windows asks. PC Upload can't receive anything without it.";
         Refresh();
     }
 
@@ -136,12 +154,12 @@ public partial class MainWindow : Window
         else
         {
             Status.Text = _blocked ? "One more step" : "Ready";
-            StatusDetail.Text = _blocked ? "Windows Firewall is blocking your iPhone. Press the button, then Yes." : "Open PC Upload on your iPhone and pick a folder";
+            StatusDetail.Text = _blocked ? "Allow your iPhone to connect to this PC" : "Open PC Upload on your iPhone and pick a folder";
         }
         // A phone that gets through is the best proof that nothing blocks it.
         if (seen) _blocked = false;
         else if (DateTime.UtcNow - _firewallRead > TimeSpan.FromSeconds(5)) CheckFirewall();
-        FirewallButton.Visibility = _blocked && !receiving ? Visibility.Visible : Visibility.Collapsed;
+        ShowBlocked();
         Progress.Visibility = receiving ? Visibility.Visible : Visibility.Collapsed;
 
         var ips = MdnsAdvertiser.LocalAddresses().Take(3).Select(a => _settings.Port == 47800 ? a.ToString() : $"{a}:{_settings.Port}").ToList();
@@ -329,7 +347,7 @@ public partial class MainWindow : Window
 
     private void ShowPanel(FrameworkElement panel)
     {
-        foreach (var one in new FrameworkElement[] { Question, NewFolder, Settings }) one.Visibility = one == panel ? Visibility.Visible : Visibility.Collapsed;
+        foreach (var one in new FrameworkElement[] { Question, Blocked, NewFolder, Settings }) one.Visibility = one == panel ? Visibility.Visible : Visibility.Collapsed;
         Veil.Visibility = Visibility.Visible;
     }
 

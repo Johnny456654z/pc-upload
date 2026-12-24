@@ -37,7 +37,7 @@ public sealed class PairingBook
     {
         _file = file;
         try { _saved = JsonSerializer.Deserialize<Saved>(File.ReadAllText(file), Json) ?? new(); }
-        catch (FileNotFoundException) { _saved = new(); }
+        catch (Exception e) when (e is FileNotFoundException or JsonException) { _saved = new(); }
         _mine = ECDiffieHellman.Create(ECCurve.NamedCurves.nistP256);
         if (_saved.PrivateKey.Length > 0) _mine.ImportPkcs8PrivateKey(Convert.FromBase64String(_saved.PrivateKey), out _);
         else

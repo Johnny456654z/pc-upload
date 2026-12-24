@@ -70,7 +70,6 @@
         <StackPanel Grid.Row="1" Margin="40,0,40,44">
           <TextBlock x:Name="Status" Text="Starting" FontFamily="{StaticResource Display}" FontSize="46" FontWeight="Bold" TextAlignment="Center"/>
           <TextBlock x:Name="StatusDetail" Foreground="{StaticResource Quiet}" FontSize="16" TextAlignment="Center" TextWrapping="Wrap" Margin="0,4,0,0"/>
-          <Button x:Name="FirewallButton" Content="Allow iPhones" Style="{StaticResource BigWhite}" HorizontalAlignment="Center" Padding="30,0" Margin="0,20,0,0" Click="AllowInFirewall" Visibility="Collapsed"/>
         </StackPanel>
         <Border Grid.Row="2" BorderBrush="#14FFFFFF" BorderThickness="0,1,0,0" Margin="32,0" Padding="0,22,0,26">
           <DockPanel>
@@ -178,7 +177,7 @@
     </Grid>
 
     <!-- Panels that appear over everything -->
-    <Grid x:Name="Veil" Background="#99000000" Visibility="Collapsed">
+    <Grid x:Name="Veil" Background="#99000000" Visibility="Collapsed" KeyboardNavigation.TabNavigation="Cycle" KeyboardNavigation.ControlTabNavigation="Cycle">
       <Border HorizontalAlignment="Center" VerticalAlignment="Center" Width="400" CornerRadius="26" Background="{StaticResource Panel}" BorderBrush="#1FFFFFFF" BorderThickness="1" Padding="28,24">
         <Grid>
           <StackPanel x:Name="Question" Visibility="Collapsed">
@@ -190,6 +189,14 @@
               <Button Content="Don't Allow" Style="{StaticResource Big}" Margin="0,0,5,0" Click="RefuseDevice"/>
               <Button Content="Allow" Style="{StaticResource BigWhite}" Margin="5,0,0,0" Click="AllowDevice"/>
             </UniformGrid>
+          </StackPanel>
+
+          <!-- Can't be closed: without this the program doesn't work -->
+          <StackPanel x:Name="Blocked" Visibility="Collapsed">
+            <local:LiveChrome Height="170" Shape="Joining" Margin="0,-10,0,0"/>
+            <TextBlock Text="Let your iPhone connect to this PC?" Style="{StaticResource Heading}" TextAlignment="Center" TextWrapping="Wrap"/>
+            <TextBlock x:Name="BlockedDetail" Foreground="#99FFFFFF" TextAlignment="Center" TextWrapping="Wrap" LineHeight="20" Margin="0,8,0,20"/>
+            <Button x:Name="FirewallButton" Content="Allow" Style="{StaticResource BigWhite}" Click="AllowInFirewall"/>
           </StackPanel>
 
           <StackPanel x:Name="NewFolder" Visibility="Collapsed">
