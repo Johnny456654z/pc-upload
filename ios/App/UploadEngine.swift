@@ -139,11 +139,6 @@ final class UploadEngine {
     var isWorking: Bool { !active.isEmpty }
     var remaining: Int { batches.reduce(0) { $0 + $1.count - $1.done - $1.failed } }
 
-    /// Photos already waiting to go to the PC, so a shortcut doesn't queue them twice.
-    var queuedForPC: Set<String> {
-        Set(batches.filter { $0.phone == nil }.flatMap(\.items).filter { $0.state == .waiting }.map(\.assetID))
-    }
-
     func sentBytes(_ batch: UploadBatch) -> Int64 {
         batch.doneBytes + active.filter { $0.batch == batch.id }.reduce(0) { $0 + Int64(Double($1.size) * $1.sent) }
     }

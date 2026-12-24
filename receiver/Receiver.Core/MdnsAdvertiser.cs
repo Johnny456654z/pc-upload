@@ -54,7 +54,15 @@ public sealed class MdnsAdvertiser : IDisposable
             .SelectMany(p => p.UnicastAddresses)
             .Select(u => u.Address)
             .Where(a => a.AddressFamily == AddressFamily.InterNetwork && !a.ToString().StartsWith("169.254."))
-            .Distinct().ToList();
+            .Distinct()
+            .OrderByDescending(IsHomeAddress) // Home networks before VPNs, for anyone typing the address.
+            .ToList();
+    }
+
+    private static bool IsHomeAddress(IPAddress a)
+    {
+        var b = a.GetAddressBytes();
+        return b[0] == 10 || (b[0] == 192 && b[1] == 168) || (b[0] == 172 && b[1] is >= 16 and < 32);
     }
 
     private void Rebuild()

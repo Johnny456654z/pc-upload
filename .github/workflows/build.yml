@@ -60,6 +60,10 @@ jobs:
 
   simulator:
     if: inputs.simulator
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [pc, phones]
     runs-on: macos-26
     timeout-minutes: 40
     steps:
@@ -71,7 +75,7 @@ jobs:
           cd ios && xcodegen --quiet
           xcodebuild build-for-testing -project PCUpload.xcodeproj -scheme PCUpload \
             -destination 'platform=iOS Simulator,name=iPhone 17' -derivedDataPath ../out \
-            PU_ADDRESS=127.0.0.1 -quiet
+            PU_ADDRESS=${{ matrix.part == 'pc' && '127.0.0.1' || '' }} -quiet
       - name: Start the receiver and simulator
         run: |
           mkdir -p /tmp/shots /tmp/pc/{Vacation,Family,Work,"Screen recordings"}
@@ -84,6 +88,7 @@ jobs:
           xcrun simctl install booted out/Build/Products/Debug-iphonesimulator/PCUpload.app
           xcrun simctl status_bar booted override --time 9:41 --batteryState charged --batteryLevel 100
       - name: Upload from the app
+        if: matrix.part == 'pc'
         run: |
           set -o pipefail
           cd ios && xcodebuild test-without-building -project PCUpload.xcodeproj -scheme PCUpload \
@@ -91,24 +96,14 @@ jobs:
             -parallel-testing-enabled NO -only-testing:UITests/UploadFlowTests/test1UploadFromApp 2>&1 | tee /tmp/shots/app-test.log | tail -40
           python3 ../tests/simulator_media.py check /tmp/media /tmp/pc/Vacation
       - name: Share from Photos
-        if: always()
+        if: always() && matrix.part == 'pc'
         run: |
           set -o pipefail
           cd ios && xcodebuild test-without-building -project PCUpload.xcodeproj -scheme PCUpload \
             -destination 'platform=iOS Simulator,name=iPhone 17' -derivedDataPath ../out \
             -parallel-testing-enabled NO -only-testing:UITests/UploadFlowTests/test2ShareFromPhotos 2>&1 | tee /tmp/shots/share-test.log | tail -40
-      - name: Run a shortcut
-        if: always()
-        run: |
-          set -o pipefail
-          mkdir -p /tmp/extra && cp /tmp/media/scene00.png /tmp/extra/new.png && printf 'new' >> /tmp/extra/new.png
-          xcrun simctl addmedia booted /tmp/extra/new.png
-          (cd ios && xcodebuild test-without-building -project PCUpload.xcodeproj -scheme PCUpload \
-            -destination 'platform=iOS Simulator,name=iPhone 17' -derivedDataPath ../out \
-            -parallel-testing-enabled NO -only-testing:UITests/UploadFlowTests/test4Shortcut 2>&1 | tee /tmp/shots/shortcut-test.log | tail -40)
-          python3 tests/simulator_media.py check /tmp/extra /tmp/pc/Work
       - name: Send to another iPhone
-        if: always()
+        if: matrix.part == 'phones'
         run: |
           set -o pipefail
           B=$(xcrun simctl list devices available -j | python3 -c "import json,sys; print([d['udid'] for r in json.load(sys.stdin)['devices'].values() for d in r if d['name']=='iPhone Air'][-1])")
@@ -128,7 +123,7 @@ jobs:
           xcrun simctl shutdown "$B"
           exit $FAILED
       - name: Dark mode picture
-        if: always()
+        if: always() && matrix.part == 'pc'
         run: |
           xcrun simctl ui "iPhone 17" appearance dark
           xcrun simctl launch --terminate-running-process "iPhone 17" com.pcupload.app && sleep 6
@@ -136,6 +131,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: screens
+          name: screens-${{ matrix.part }}
           path: /tmp/shots
           retention-days: 7

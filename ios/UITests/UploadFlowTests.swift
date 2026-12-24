@@ -87,6 +87,7 @@ final class UploadFlowTests: XCTestCase {
         phone.tap()
         XCTAssertTrue(app.staticTexts["code"].waitForExistence(timeout: 10), app.debugDescription)
         try shot("20-phone-asking")
+        allowPhotos(wait: 60)
         let all = app.buttons["selectAll"]
         XCTAssertTrue(all.waitForExistence(timeout: 60))
         sleep(2)
@@ -103,33 +104,6 @@ final class UploadFlowTests: XCTestCase {
         XCTAssertEqual(app.images["batchDone"].firstMatch.label, "All sent and checked")
         sleep(1)
         try shot("23-phone-done")
-    }
-
-    /// One new photo has been added since the first test, so exactly that one should go.
-    func test4Shortcut() throws {
-        let shortcuts = XCUIApplication(bundleIdentifier: "com.apple.shortcuts")
-        shortcuts.launch()
-        sleep(4)
-        for label in ["Continue", "Not Now", "Get Started"] where shortcuts.buttons[label].exists { shortcuts.buttons[label].tap(); sleep(1) }
-        try shot("30-shortcuts")
-        let named = NSPredicate(format: "label CONTAINS 'Send New Photos'")
-        if !shortcuts.descendants(matching: .any).matching(named).firstMatch.exists, shortcuts.staticTexts["PC Upload"].firstMatch.exists {
-            shortcuts.staticTexts["PC Upload"].firstMatch.tap()
-            sleep(2)
-        }
-        let action = shortcuts.descendants(matching: .any).matching(named).firstMatch
-        XCTAssertTrue(action.waitForExistence(timeout: 15), shortcuts.debugDescription)
-        action.tap()
-        sleep(6)
-        try shot("31-shortcut-asks")
-        let inPrompt = [springboard, shortcuts, app].compactMap { host -> XCUIElement? in
-            let work = host.descendants(matching: .any).matching(NSPredicate(format: "label == 'Work'")).firstMatch
-            return work.exists ? work : nil
-        }.first
-        guard let work = inPrompt else { return XCTFail("The folder list never appeared\n" + springboard.debugDescription) }
-        work.tap()
-        sleep(12)
-        try shot("32-shortcut-sent")
     }
 
     func test2ShareFromPhotos() throws {
