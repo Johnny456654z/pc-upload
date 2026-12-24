@@ -86,11 +86,12 @@ private struct ChromeView: UIViewRepresentable {
     func makeUIView(context: Context) -> ChromeMetalView {
         let view = ChromeMetalView(frame: .zero, device: context.coordinator.device)
         view.autoResizeDrawable = false
-        view.preferredFramesPerSecond = 30
+        view.enableSetNeedsDisplay = false
         view.clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 1)
         view.backgroundColor = .black
-        view.isPaused = true
+        view.isPaused = true // The renderer's own display link decides when to draw.
         view.delegate = context.coordinator
+        context.coordinator.attach(view)
         return view
     }
 
@@ -99,20 +100,19 @@ private struct ChromeView: UIViewRepresentable {
         renderer.speed = speed
         renderer.colours = colours
         renderer.arrived(drops)
-        if view.isPaused == running {
-            renderer.lastFrame = nil
-            view.isPaused = !running
-        }
+        renderer.running = running
     }
 
-    static func dismantleUIView(_ view: ChromeMetalView, coordinator: ChromeRenderer) { view.isPaused = true }
+    static func dismantleUIView(_ view: ChromeMetalView, coordinator: ChromeRenderer) { coordinator.stop() }
 }
 
-/// Draws at twice the point size, which looks the same as full resolution here and keeps the iPhone cool.
+/// Starts at twice the point size, which looks the same as full resolution here and keeps the iPhone cool.
 private final class ChromeMetalView: MTKView {
+    var sharpness: CGFloat = 2 { didSet { setNeedsLayout() } }
+
     override func layoutSubviews() {
         super.layoutSubviews()
-        let size = CGSize(width: (bounds.width * 2).rounded(), height: (bounds.height * 2).rounded())
+        let size = CGSize(width: (bounds.width * sharpness).rounded(), height: (bounds.height * sharpness).rounded())
         if size.width > 0, size.height > 0, size != drawableSize { drawableSize = size }
     }
 }
@@ -122,8 +122,22 @@ private final class ChromeRenderer: NSObject, MTKViewDelegate {
     let device = MTLCreateSystemDefaultDevice()
     var speed: Float = 1
     var colours: [SIMD4<Float>]?
-    var lastFrame: CFTimeInterval?
+    var running = false {
+        didSet {
+            guard running != oldValue else { return }
+            lastFrame = nil
+            link?.isPaused = !running
+        }
+    }
 
+    private weak var view: ChromeMetalView?
+    private var link: CADisplayLink?
+    private var lastFrame: CFTimeInterval?
+    private var frameTime: CFTimeInterval = 0
+    private var fastest: Float = 0
+    /// How long the graphics chip needs for a frame, smoothed.
+    private var cost: Double = 0
+    private var framesMeasured = 0
     private let shape: Float
     private let queue: MTLCommandQueue?
     private let pipeline: MTLRenderPipelineState?
@@ -156,15 +170,50 @@ private final class ChromeRenderer: NSObject, MTKViewDelegate {
         seenDrops = count
     }
 
+    func attach(_ view: ChromeMetalView) {
+        self.view = view
+        let link = CADisplayLink(target: self, selector: #selector(tick))
+        link.isPaused = true
+        link.add(to: .main, forMode: .common) // Keeps moving while the list scrolls.
+        self.link = link
+    }
+
+    func stop() {
+        link?.invalidate()
+        link = nil
+    }
+
+    @objc private func tick(_ link: CADisplayLink) {
+        // As fast as the screen goes. A hot iPhone gets 60, which still looks smooth.
+        let hot = ProcessInfo.processInfo.thermalState.rawValue >= ProcessInfo.ThermalState.serious.rawValue
+        let rate: Float = hot ? 60 : 120
+        if rate != fastest {
+            fastest = rate
+            link.preferredFrameRateRange = CAFrameRateRange(minimum: rate / 2, maximum: rate, preferred: rate)
+        }
+        // Moves by when the frame will be seen, not by when it is drawn, so the motion stays even.
+        frameTime = link.targetTimestamp
+        keepUp(link.targetTimestamp - link.timestamp)
+        view?.draw()
+    }
+
+    /// Draws a little less finely when a frame takes too long for this screen. Smooth motion matters more here.
+    private func keepUp(_ interval: CFTimeInterval) {
+        guard framesMeasured >= 20, let view else { return }
+        framesMeasured = 0
+        if cost > interval * 0.6, view.sharpness > 1.25 { view.sharpness -= 0.25 }
+    }
+
+    private func measured(_ seconds: Double) {
+        cost = cost == 0 ? seconds : cost * 0.9 + seconds * 0.1
+        framesMeasured += 1
+    }
+
     func mtkView(_ view: MTKView, drawableSizeWillChange size: CGSize) {}
 
     func draw(in view: MTKView) {
-        let now = CACurrentMediaTime()
-        let step = Float(min(now - (lastFrame ?? now), 0.1))
-        lastFrame = now
-        let hot = ProcessInfo.processInfo.thermalState.rawValue >= ProcessInfo.ThermalState.serious.rawValue
-        let rate = hot ? 10 : 30
-        if view.preferredFramesPerSecond != rate { view.preferredFramesPerSecond = rate }
+        let step = Float(max(0, min(frameTime - (lastFrame ?? frameTime), 0.1)))
+        lastFrame = frameTime
 
         pace += (speed - pace) * min(1, step * 2)
         phase += step * pace
@@ -185,6 +234,10 @@ private final class ChromeRenderer: NSObject, MTKViewDelegate {
         encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
         encoder.endEncoding()
         buffer.present(drawable)
+        buffer.addCompletedHandler { [weak self] done in
+            let seconds = done.gpuEndTime - done.gpuStartTime
+            Task { @MainActor in self?.measured(seconds) }
+        }
         buffer.commit()
     }
 }

@@ -48,6 +48,8 @@ static float field(float3 p, constant Scene &s) {
         d = blend(d, ball(p, float3(0.42 + 0.08 * sin(t * 0.5), 0.18 + 0.07 * cos(t * 0.6), 0.1), 0.35, float2(1.0)), 0.35);
         d = blend(d, ball(p, float3(-0.48 + 0.06 * cos(t * 0.45), -0.12 + 0.08 * sin(t * 0.55), 0.0), 0.37, float2(1.0, 0.9)), 0.35);
     }
+    // Far from the surface the ripples can't be seen, so skip the slow part. This never overshoots.
+    if (d > 0.3) return d - ripple * 1.12;
     float a = sin(3.1 * p.x + 1.7 * p.y + t) * sin(2.7 * p.y - 1.3 * p.z + t * 0.8) * sin(2.9 * p.z + 2.1 * p.x + t * 0.6);
     float b = sin(4.6 * p.x - 4.1 * p.y + t * 1.1) * sin(5.2 * p.z + 5.7 * p.y + t * 0.9);
     return d + ripple * (a + 0.12 * b);

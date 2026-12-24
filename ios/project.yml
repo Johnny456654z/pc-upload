@@ -49,6 +49,7 @@ targets:
       properties:
         NSPhotoLibraryUsageDescription: Choose photos and videos to send, and save the ones you receive. Nothing is deleted unless you ask.
         UILaunchScreen: {}
+        CADisableMinimumFrameDurationOnPhone: true # Allows 120 frames a second.
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
         ITSAppUsesNonExemptEncryption: false
         BGTaskSchedulerPermittedIdentifiers: [com.pcupload.app.upload.*]
