@@ -1,0 +1,181 @@
+import Photos
+import SwiftUI
+import UIKit
+
+/// A UIKit grid, because it stays smooth with tens of thousands of photos
+/// and has the drag-to-select gesture people know from Photos.
+struct PhotoGrid: UIViewControllerRepresentable {
+    let model: PickerModel
+    // Read here so SwiftUI calls updateUIViewController when they change.
+    let contentVersion: Int
+    let selectionVersion: Int
+
+    func makeUIViewController(context: Context) -> PhotoGridController { PhotoGridController(model: model) }
+
+    func updateUIViewController(_ controller: PhotoGridController, context: Context) {
+        controller.show(content: contentVersion, selection: selectionVersion)
+    }
+}
+
+final class PhotoGridController: UICollectionViewController {
+    private let model: PickerModel
+    private let images = PHCachingImageManager()
+    private var contentVersion = -1
+    private var selectionVersion = -1
+    private var thumbnail = CGSize(width: 300, height: 300)
+
+    init(model: PickerModel) {
+        self.model = model
+        super.init(collectionViewLayout: UICollectionViewCompositionalLayout { _, environment in
+            let columns = environment.container.effectiveContentSize.width > 600 ? 6 : 3
+            let share = 1 / CGFloat(columns)
+            let item = NSCollectionLayoutItem(layoutSize: .init(widthDimension: .fractionalWidth(share), heightDimension: .fractionalHeight(1)))
+            let row = NSCollectionLayoutGroup.horizontal(
+                layoutSize: .init(widthDimension: .fractionalWidth(1), heightDimension: .fractionalWidth(share)),
+                repeatingSubitem: item, count: columns)
+            row.interItemSpacing = .fixed(2)
+            let section = NSCollectionLayoutSection(group: row)
+            section.interGroupSpacing = 2
+            return section
+        })
+    }
+
+    required init?(coder: NSCoder) { fatalError("Not used") }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        collectionView.register(PhotoCell.self, forCellWithReuseIdentifier: "photo")
+        collectionView.backgroundColor = .clear
+        collectionView.alwaysBounceVertical = true
+        collectionView.allowsMultipleSelection = true
+        collectionView.allowsMultipleSelectionDuringEditing = true
+        collectionView.isEditing = true
+        collectionView.accessibilityIdentifier = "photoGrid"
+    }
+
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        let side = collectionView.bounds.width / 3 * traitCollection.displayScale
+        if side > 0 { thumbnail = CGSize(width: side, height: side) }
+    }
+
+    func show(content: Int, selection: Int) {
+        loadViewIfNeeded()
+        if content != contentVersion {
+            contentVersion = content
+            selectionVersion = selection
+            collectionView.reloadData()
+        } else if selection != selectionVersion {
+            selectionVersion = selection
+            collectionView.indexPathsForSelectedItems?.forEach { collectionView.deselectItem(at: $0, animated: false) }
+            collectionView.indexPathsForVisibleItems.forEach(syncSelection)
+        }
+    }
+
+    /// The model owns the selection; cells catch up as they come on screen.
+    private func syncSelection(_ path: IndexPath) {
+        guard path.item < model.assets.count, model.isSelected(model.assets[path.item]) else { return }
+        collectionView.selectItem(at: path, animated: false, scrollPosition: [])
+    }
+
+    override func collectionView(_ view: UICollectionView, numberOfItemsInSection section: Int) -> Int { model.assets.count }
+
+    override func collectionView(_ view: UICollectionView, cellForItemAt path: IndexPath) -> UICollectionViewCell {
+        let cell = view.dequeueReusableCell(withReuseIdentifier: "photo", for: path) as! PhotoCell
+        let asset = model.assets[path.item]
+        cell.show(asset, sent: model.wasSent(asset), images: images, size: thumbnail)
+        syncSelection(path)
+        return cell
+    }
+
+    override func collectionView(_ view: UICollectionView, didSelectItemAt path: IndexPath) { model.set(model.assets[path.item], selected: true) }
+    override func collectionView(_ view: UICollectionView, didDeselectItemAt path: IndexPath) { model.set(model.assets[path.item], selected: false) }
+    override func collectionView(_ view: UICollectionView, shouldBeginMultipleSelectionInteractionAt path: IndexPath) -> Bool { true }
+}
+
+private final class PhotoCell: UICollectionViewCell {
+    private let photo = UIImageView()
+    private let shade = UIView()
+    private let check = UIImageView()
+    private let duration = UILabel()
+    private let sentMark = UIImageView()
+    private var request: PHImageRequestID?
+    private var assetID = ""
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        photo.contentMode = .scaleAspectFill
+        photo.clipsToBounds = true
+        photo.backgroundColor = .secondarySystemFill
+        shade.backgroundColor = UIColor.black.withAlphaComponent(0.35)
+        duration.font = .monospacedDigitSystemFont(ofSize: 13, weight: .semibold)
+        duration.textColor = .white
+        let symbols = UIImage.SymbolConfiguration(pointSize: 21, weight: .semibold)
+        check.preferredSymbolConfiguration = symbols
+        sentMark.preferredSymbolConfiguration = .init(pointSize: 14, weight: .semibold)
+        sentMark.image = UIImage(systemName: "desktopcomputer")
+        sentMark.tintColor = .white
+        for label in [duration, sentMark] {
+            label.layer.shadowOpacity = 0.7
+            label.layer.shadowRadius = 2
+            label.layer.shadowOffset = .zero
+        }
+        for view in [photo, shade, duration, sentMark, check] {
+            view.translatesAutoresizingMaskIntoConstraints = false
+            contentView.addSubview(view)
+        }
+        for view in [photo, shade] {
+            NSLayoutConstraint.activate([
+                view.topAnchor.constraint(equalTo: contentView.topAnchor),
+                view.bottomAnchor.constraint(equalTo: contentView.bottomAnchor),
+                view.leadingAnchor.constraint(equalTo: contentView.leadingAnchor),
+                view.trailingAnchor.constraint(equalTo: contentView.trailingAnchor)
+            ])
+        }
+        NSLayoutConstraint.activate([
+            check.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -6),
+            check.bottomAnchor.constraint(equalTo: contentView.bottomAnchor, constant: -6),
+            duration.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 6),
+            duration.bottomAnchor.constraint(equalTo: contentView.bottomAnchor, constant: -6),
+            sentMark.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 6),
+            sentMark.topAnchor.constraint(equalTo: contentView.topAnchor, constant: 6)
+        ])
+        isAccessibilityElement = true
+        updateSelection()
+    }
+
+    required init?(coder: NSCoder) { fatalError("Not used") }
+
+    override var isSelected: Bool { didSet { updateSelection() } }
+
+    private func updateSelection() {
+        shade.isHidden = !isSelected
+        check.image = UIImage(systemName: isSelected ? "checkmark.circle.fill" : "circle")?
+            .applyingSymbolConfiguration(isSelected
+                ? .init(paletteColors: [.white, UIColor(named: "AccentColor") ?? .systemGreen])
+                : .init(paletteColors: [.white]))
+        check.alpha = isSelected ? 1 : 0.8
+        accessibilityTraits = isSelected ? [.button, .selected] : .button
+    }
+
+    func show(_ asset: PHAsset, sent: Bool, images: PHImageManager, size: CGSize) {
+        if let request { images.cancelImageRequest(request) }
+        if assetID != asset.localIdentifier { photo.image = nil }
+        assetID = asset.localIdentifier
+        let isVideo = asset.mediaType == .video
+        duration.text = isVideo ? Duration.seconds(asset.duration).formatted(.time(pattern: .minuteSecond)) : nil
+        sentMark.isHidden = !sent
+        accessibilityLabel = [isVideo ? "Video" : "Photo", asset.creationDate?.formatted(date: .abbreviated, time: .shortened), sent ? "already sent" : nil]
+            .compactMap { $0 }.joined(separator: ", ")
+
+        let options = PHImageRequestOptions()
+        options.deliveryMode = .opportunistic
+        options.resizeMode = .fast
+        options.isNetworkAccessAllowed = true
+        let id = assetID
+        request = images.requestImage(for: asset, targetSize: size, contentMode: .aspectFill, options: options) { [weak self] image, _ in
+            guard let self, self.assetID == id, let image else { return }
+            self.photo.image = image
+        }
+    }
+}

@@ -1,0 +1,10 @@
+bin/
+obj/
+dist/
+out/
+*.ipa
+*.xcodeproj/
+receiver.json
+secret-key.txt
+mockup.html
+__pycache__/

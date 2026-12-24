@@ -1,0 +1,118 @@
+name: iPhone app
+
+# Started by hand only: Mac minutes on the free plan are limited.
+on:
+  workflow_dispatch:
+    inputs:
+      ipa:
+        description: Build the IPA
+        type: boolean
+        default: true
+      simulator:
+        description: Test in the simulator (slower)
+        type: boolean
+        default: false
+
+concurrency:
+  group: iphone-app
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+  HOMEBREW_NO_AUTO_UPDATE: 1
+  HOMEBREW_NO_INSTALL_CLEANUP: 1
+
+jobs:
+  ipa:
+    if: inputs.ipa
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: brew install --quiet xcodegen
+      - name: Build
+        env:
+          PU_SECRET: ${{ secrets.PU_SECRET }}
+        run: |
+          set -o pipefail
+          test -n "$PU_SECRET" || { echo "::error::The PU_SECRET secret is missing"; exit 1; }
+          cd ios && xcodegen --quiet
+          xcodebuild build -project PCUpload.xcodeproj -scheme PCUpload -configuration Release \
+            -destination 'generic/platform=iOS' -derivedDataPath ../out \
+            CODE_SIGNING_ALLOWED=NO PU_SECRET="$PU_SECRET" CURRENT_PROJECT_VERSION="$GITHUB_RUN_NUMBER" -quiet
+      - name: Package
+        run: |
+          APP=out/Build/Products/Release-iphoneos/PCUpload.app
+          EXT=$APP/PlugIns/ShareExtension.appex
+          # A placeholder signature that carries the entitlements; the sideloading tool replaces it.
+          codesign --force --sign - --entitlements ios/Share/Share.entitlements "$EXT"
+          codesign --force --sign - --entitlements ios/App/App.entitlements "$APP"
+          codesign -d --entitlements - "$EXT" 2>&1 | grep -q group.com.pcupload.app
+          codesign -d --entitlements - "$APP" 2>&1 | grep -q group.com.pcupload.app
+          for p in "$APP" "$EXT"; do
+            [ -n "$(plutil -extract PUSecret raw "$p/Info.plist")" ] || { echo "::error::Key missing from $p"; exit 1; }
+          done
+          mkdir -p Payload && cp -R "$APP" Payload/ && zip -qry PCUpload.ipa Payload
+          unzip -l PCUpload.ipa | tail -1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PCUpload-ipa
+          path: PCUpload.ipa
+          retention-days: 7
+          compression-level: 0
+
+  simulator:
+    if: inputs.simulator
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - run: brew install --quiet xcodegen
+      - name: Build
+        run: |
+          set -o pipefail
+          cd ios && xcodegen --quiet
+          xcodebuild build-for-testing -project PCUpload.xcodeproj -scheme PCUpload \
+            -destination 'platform=iOS Simulator,name=iPhone 17' -derivedDataPath ../out \
+            PU_SECRET=TEST-TEST-TEST-TEST-TEST PU_ADDRESS=127.0.0.1 -quiet
+      - name: Start the receiver and simulator
+        run: |
+          mkdir -p /tmp/shots /tmp/pc/{Vacation,Family,Work,"Screen recordings"}
+          for i in $(seq 48); do echo $i > "/tmp/pc/Family/IMG_$i.txt"; done
+          python3 tests/simulator_media.py make /tmp/media
+          dotnet build receiver/Receiver.Cli -c Release -v q --nologo
+          nohup dotnet receiver/Receiver.Cli/bin/Release/net10.0/Receiver.Cli.dll /tmp/pc TEST-TEST-TEST-TEST-TEST 47800 > /tmp/shots/receiver.log 2>&1 &
+          xcrun simctl boot "iPhone 17" && xcrun simctl bootstatus "iPhone 17"
+          xcrun simctl addmedia booted /tmp/media/*.png
+          xcrun simctl install booted out/Build/Products/Debug-iphonesimulator/PCUpload.app
+          xcrun simctl privacy booted grant photos com.pcupload.app
+          xcrun simctl status_bar booted override --time 9:41 --batteryState charged --batteryLevel 100
+      - name: Upload from the app
+        run: |
+          set -o pipefail
+          cd ios && xcodebuild test-without-building -project PCUpload.xcodeproj -scheme PCUpload \
+            -destination 'platform=iOS Simulator,name=iPhone 17' -derivedDataPath ../out \
+            -parallel-testing-enabled NO -only-testing:UITests/UploadFlowTests/test1UploadFromApp 2>&1 | tee /tmp/shots/app-test.log | tail -40
+          python3 ../tests/simulator_media.py check /tmp/media /tmp/pc/Vacation
+      - name: Share from Photos
+        if: always()
+        run: |
+          set -o pipefail
+          cd ios && xcodebuild test-without-building -project PCUpload.xcodeproj -scheme PCUpload \
+            -destination 'platform=iOS Simulator,name=iPhone 17' -derivedDataPath ../out \
+            -parallel-testing-enabled NO -only-testing:UITests/UploadFlowTests/test2ShareFromPhotos 2>&1 | tee /tmp/shots/share-test.log | tail -40
+      - name: Dark mode picture
+        if: always()
+        run: |
+          xcrun simctl ui booted appearance dark
+          xcrun simctl launch --terminate-running-process booted com.pcupload.app && sleep 6
+          xcrun simctl io booted screenshot /tmp/shots/11-dark.png
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screens
+          path: /tmp/shots
+          retention-days: 7
