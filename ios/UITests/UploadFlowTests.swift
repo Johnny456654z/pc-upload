@@ -6,6 +6,12 @@ final class UploadFlowTests: XCTestCase {
 
     override func setUp() { continueAfterFailure = false }
 
+    /// Keeps a picture of what was on screen when something went wrong.
+    override func record(_ issue: XCTIssue) {
+        try? shot("failed-\(name.filter { $0.isLetter || $0.isNumber })")
+        super.record(issue)
+    }
+
     private func shot(_ name: String) throws {
         try XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: "/tmp/shots/\(name).png"))
     }
@@ -31,7 +37,7 @@ final class UploadFlowTests: XCTestCase {
         XCTAssertTrue(allow.waitForExistence(timeout: 400), "The other phone never asked")
         try shot("20-allow-phone")
         allow.tap()
-        for _ in 0..<200 where !FileManager.default.fileExists(atPath: "/tmp/phone-done") { sleep(2) }
+        for _ in 0..<450 where !FileManager.default.fileExists(atPath: "/tmp/phone-done") { sleep(2) }
         sleep(4)
         try shot("24-receive-done")
         XCTAssertTrue(status.label.hasSuffix("saved"), status.label)
@@ -87,9 +93,9 @@ final class UploadFlowTests: XCTestCase {
         phone.tap()
         XCTAssertTrue(app.staticTexts["code"].waitForExistence(timeout: 10), app.debugDescription)
         try shot("20-phone-asking")
-        allowPhotos(wait: 60)
+        allowPhotos(wait: 90)
         let all = app.buttons["selectAll"]
-        XCTAssertTrue(all.waitForExistence(timeout: 60))
+        XCTAssertTrue(all.waitForExistence(timeout: 180))
         sleep(2)
         all.tap()
         sleep(2)
@@ -100,7 +106,7 @@ final class UploadFlowTests: XCTestCase {
         // The PC upload from the first test is still listed, so wait until nothing is in progress.
         let pause = app.buttons["Pause"]
         let idle = expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: pause)
-        wait(for: [idle], timeout: 180)
+        wait(for: [idle], timeout: 300)
         XCTAssertEqual(app.images["batchDone"].firstMatch.label, "All sent and checked")
         sleep(1)
         try shot("23-phone-done")

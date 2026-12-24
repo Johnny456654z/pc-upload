@@ -5,6 +5,9 @@ struct PhonesView: View {
     @Environment(NearbyPhones.self) private var nearby
     @State private var connecting: Task<Void, Never>?
     @State private var problem: String?
+    @State private var askingIsOpen = false
+    /// Allowed, and waiting for the asking sheet to close before the picker can open.
+    @State private var ready: PhoneTarget?
 
     var body: some View {
         @Bindable var model = model
@@ -63,8 +66,12 @@ struct PhonesView: View {
             .navigationTitle("iPhones")
         }
         .fullScreenCover(isPresented: $model.receiving) { ReceiveView() }
-        .sheet(item: Binding(get: { nearby.asking }, set: { if $0 == nil { stop() } })) { candidate in
+        .sheet(item: Binding(get: { nearby.asking }, set: { if $0 == nil { stop() } }), onDismiss: {
+            askingIsOpen = false
+            openPicker()
+        }) { candidate in
             AskingView(candidate: candidate, cancel: stop).presentationDetents([.medium, .large])
+                .onAppear { askingIsOpen = true }
         }
         .alert("Couldn't connect", isPresented: Binding(get: { problem != nil }, set: { if !$0 { problem = nil } })) {
             Button("OK") {}
@@ -76,17 +83,21 @@ struct PhonesView: View {
         connecting = Task {
             defer { connecting = nil }
             do {
-                let isNew = Remembered.find(phone.id) == nil
                 try await nearby.connect(to: phone.id)
-                // Let the waiting sheet close before the picker opens.
-                if isNew { try await Task.sleep(for: .milliseconds(600)) }
-                model.picking = PickTarget(path: "", phone: phone)
+                ready = phone
+                if !askingIsOpen { openPicker() }
             } catch PCError.offline {
                 problem = "\(phone.name) stopped answering. Check that Receive is still open on it."
             } catch {
                 if !Task.isCancelled { problem = error.localizedDescription }
             }
         }
+    }
+
+    private func openPicker() {
+        guard let phone = ready else { return }
+        ready = nil
+        model.picking = PickTarget(path: "", phone: phone)
     }
 
     private func stop() {

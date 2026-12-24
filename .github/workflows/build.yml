@@ -110,8 +110,8 @@ jobs:
           B=$(xcrun simctl list devices available -j | python3 -c "import json,sys; print([d['udid'] for r in json.load(sys.stdin)['devices'].values() for d in r if d['name']=='iPhone Air'][-1])")
           xcrun simctl boot "$B" && xcrun simctl bootstatus "$B"
           FAILED=0
-          nohup xcrun simctl io "iPhone 17" recordVideo --codec h264 --force /tmp/shots/sending-phone.mp4 > /dev/null 2>&1 &
-          nohup xcrun simctl io "$B" recordVideo --codec h264 --force /tmp/shots/receiving-phone.mp4 > /dev/null 2>&1 &
+          # Two fresh simulators keep the Mac busy for a while. Start once it has calmed down.
+          for i in $(seq 24); do sysctl -n vm.loadavg; sysctl -n vm.loadavg | awk '{exit !($2 < 6)}' && break; sleep 10; done
           # Both phones are driven at once: this one answers the question and receives.
           xcodebuild test-without-building -xctestrun out/Build/Products/*.xctestrun -destination "platform=iOS Simulator,id=$B" \
             -derivedDataPath /tmp/second -parallel-testing-enabled NO -only-testing:UITests/UploadFlowTests/test0Receive > /tmp/shots/receiving-test.log 2>&1 &
@@ -121,8 +121,7 @@ jobs:
             -parallel-testing-enabled NO -only-testing:UITests/UploadFlowTests/test3SendToAnotherPhone 2>&1 | tee /tmp/shots/phone-test.log | tail -40) || FAILED=1
           touch /tmp/phone-done
           wait $RECEIVING || FAILED=1
-          pkill -INT -f recordVideo || true
-          sleep 3
+          sysctl -n vm.loadavg
           grep -E "error:|Test Case" /tmp/shots/receiving-test.log | cut -c1-300 || true
           python3 tests/simulator_media.py check /tmp/media "$HOME/Library/Developer/CoreSimulator/Devices/$B/data/Media/DCIM"
           xcrun simctl shutdown "$B"
