@@ -1,0 +1,64 @@
+name: iPhone Duo pictures
+
+# Started by hand only. Shows the app on the foldable iPhone, closed and open.
+on: workflow_dispatch
+
+permissions:
+  contents: read
+
+env:
+  DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+  HOMEBREW_NO_AUTO_UPDATE: 1
+  HOMEBREW_NO_INSTALL_CLEANUP: 1
+
+jobs:
+  pictures:
+    runs-on: xcode-27
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: Start the Duo
+        run: |
+          mkdir -p /tmp/shots
+          U=$(xcrun simctl list devices available -j | python3 -c "import json,sys; print([d['udid'] for r in json.load(sys.stdin)['devices'].values() for d in r if d['name']=='iPhone Duo'][-1])")
+          echo "U=$U" >> "$GITHUB_ENV"
+          xcrun simctl boot "$U"
+          xcrun -sdk iphonesimulator clang -arch arm64 -mios-simulator-version-min=17.0 -fobjc-arc -o /tmp/fold tests/fold.m \
+            -framework IOKit -framework CoreFoundation -framework Foundation
+          codesign -f -s - /tmp/fold
+      - run: brew install --quiet xcodegen
+      - run: xcrun metal --version || xcodebuild -downloadComponent MetalToolchain
+      - name: Build
+        run: |
+          cd ios && xcodegen --quiet
+          xcodebuild build-for-testing -project PCUpload.xcodeproj -scheme PCUpload \
+            -destination "platform=iOS Simulator,id=$U" -derivedDataPath ../out PU_ADDRESS=127.0.0.1 -quiet
+      - name: Prepare
+        run: |
+          mkdir -p /tmp/pc/{Vacation,Family,Work,"Screen recordings",Drone}
+          python3 tests/simulator_media.py make /tmp/media
+          cp /tmp/media/scene0[1-9].png /tmp/pc/Family/; cp /tmp/media/scene1[0-4].png /tmp/pc/Work/
+          cp /tmp/media/scene1[5-7].png /tmp/pc/Drone/; cp /tmp/media/scene19.png "/tmp/pc/Screen recordings/"
+          dotnet build receiver/Receiver.Cli -c Release -v q --nologo
+          nohup dotnet receiver/Receiver.Cli/bin/Release/net10.0/Receiver.Cli.dll /tmp/pc /tmp/allowed.json 47800 --allow > /tmp/shots/receiver.log 2>&1 &
+          xcrun simctl bootstatus "$U"
+          xcrun simctl addmedia "$U" /tmp/media/*.png
+          xcrun simctl status_bar "$U" override --time 9:41 --batteryState charged --batteryLevel 100 || true
+          xcrun simctl io "$U" enumerate > /tmp/shots/screens.txt
+          xcrun simctl spawn "$U" /tmp/fold turn portrait
+          xcrun simctl spawn "$U" /tmp/fold angle 0
+          nohup bash tests/duo_poses.sh "$U" /tmp/fold /tmp/shots > /tmp/shots/poses.log 2>&1 &
+      - name: Walk through the app
+        run: |
+          set -o pipefail
+          cd ios && xcodebuild test-without-building -project PCUpload.xcodeproj -scheme PCUpload \
+            -destination "platform=iOS Simulator,id=$U" -derivedDataPath ../out \
+            -parallel-testing-enabled NO -only-testing:UITests/DuoTests 2>&1 | tee /tmp/shots/test.log | tail -40
+      - if: failure()
+        run: xcrun simctl io "$U" screenshot --display=1 /tmp/shots/failed-screen1.png; xcrun simctl io "$U" screenshot --display=3 /tmp/shots/failed-screen3.png || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: duo
+          path: /tmp/shots
+          retention-days: 7
