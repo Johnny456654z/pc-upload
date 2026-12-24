@@ -54,6 +54,8 @@ jobs:
           cd ios && xcodebuild test-without-building -project PCUpload.xcodeproj -scheme PCUpload \
             -destination "platform=iOS Simulator,id=$U" -derivedDataPath ../out \
             -parallel-testing-enabled NO -only-testing:UITests/DuoTests 2>&1 | tee /tmp/shots/test.log | tail -40
+      - if: always()
+        run: cp /tmp/pc/Vacation/*.xmp /tmp/shots/ || true
       - if: failure()
         run: xcrun simctl io "$U" screenshot --display=1 /tmp/shots/failed-screen1.png; xcrun simctl io "$U" screenshot --display=3 /tmp/shots/failed-screen3.png || true
       - uses: actions/upload-artifact@v4

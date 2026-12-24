@@ -26,6 +26,8 @@ actor PhoneStore {
     private var ready: [String: Part] = [:]
     /// Parts skipped because Photos already has them, by group.
     private var skipped: [String: Set<String>] = [:]
+    /// Photos already here that couldn't take newly added text, by group.
+    private var lostText: Set<String> = []
     private var memory = Memory()
 
     init() {
@@ -45,7 +47,7 @@ actor PhoneStore {
         return values?.volumeAvailableCapacityForImportantUsage ?? 0
     }
 
-    func begin(_ body: PCClient.BeginBody) throws -> PCClient.Begin {
+    func begin(_ body: PCClient.BeginBody) async throws -> PCClient.Begin {
         guard let group = body.group, let role = body.role, body.size >= 0, body.sha256.count == 64 else {
             throw ReceiveError(status: 400, message: "The other iPhone needs the latest version of the app.")
         }
@@ -53,6 +55,9 @@ actor PhoneStore {
         if ready[id] != nil { return .init(status: "have", id: id, offset: body.size, name: body.name) }
         if alreadyInPhotos(body.sha256) {
             skipped[group, default: []].insert(id)
+            // The photo is here, but text may have been added to it since.
+            if let details = body.details, details.hasText, let photo = memory.files[body.sha256],
+               await !PhotoDetails.addMissing(details, to: photo) { lostText.insert(group) }
             return .init(status: "have", id: id, offset: body.size, name: body.name)
         }
         var offset = length(part(id))
@@ -96,20 +101,21 @@ actor PhoneStore {
         return .init(name: body.name)
     }
 
-    /// Adds a photo once all its files are here. Returns true if something new was saved.
-    func save(_ group: String, expecting count: Int) async throws -> Bool {
-        if memory.groups.contains(group) { return false } // Saved before, but the reply got lost.
+    /// Adds a photo once all its files are here.
+    func save(_ group: String, expecting count: Int) async throws -> (added: Bool, keptText: Bool) {
+        if memory.groups.contains(group) { return (false, true) } // Saved before, but the reply got lost.
         let parts = ready.filter { $0.value.body.group == group }
         guard count > 0, parts.count + (skipped[group]?.count ?? 0) >= count else {
             throw ReceiveError(status: 409, message: "Receiving was interrupted. Send this one again.")
         }
         let main = parts.values.filter { $0.body.role?.hasPrefix("edited") == false }
         let edited = parts.values.filter { $0.body.role?.hasPrefix("edited") == true }
-        var added = false
+        var added = false, keptText = lostText.remove(group) == nil
         do {
             for set in [main, edited] {
-                guard let id = try await Self.addToPhotos(set.map { ($0.body, $0.file) }) else { continue }
+                guard let (id, kept) = try await Self.addToPhotos(set.map { ($0.body, $0.file) }) else { continue }
                 added = true
+                if !kept { keptText = false }
                 for part in set { memory.files[part.body.sha256] = id }
             }
         } catch {
@@ -122,10 +128,10 @@ actor PhoneStore {
             ready[id] = nil
         }
         try? JSONEncoder().encode(memory).write(to: memoryFile, options: .atomic)
-        return added
+        return (added, keptText)
     }
 
-    private static func addToPhotos(_ parts: [(PCClient.BeginBody, URL)]) async throws -> String? {
+    private static func addToPhotos(_ parts: [(PCClient.BeginBody, URL)]) async throws -> (id: String, keptText: Bool)? {
         let types: [String: PHAssetResourceType] = [
             "photo": .photo, "video": .video, "pairedVideo": .pairedVideo, "alternatePhoto": .alternatePhoto,
             "editedPhoto": .photo, "editedVideo": .video, "editedPairedVideo": .pairedVideo
@@ -143,11 +149,11 @@ actor PhoneStore {
             }
             id = request.placeholderForCreatedAsset?.localIdentifier
         }
+        guard let id else { return nil }
         // Added afterwards, so that trouble with a caption can never cost the photo itself.
-        if let id, let details = typed.compactMap({ $0.1.details }).first, let asset = PhotoLibrary.asset(id) {
-            try? await PHPhotoLibrary.shared().performChanges { details.apply(to: PHAssetChangeRequest(for: asset)) }
-        }
-        return id
+        guard let details = typed.compactMap({ $0.1.details }).first else { return (id, true) }
+        let kept = await PhotoDetails.save(details, to: id)
+        return (id, kept)
     }
 
     private func alreadyInPhotos(_ sha: String) -> Bool {

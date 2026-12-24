@@ -65,7 +65,39 @@ struct PhotoDetails: Codable {
         return numbers.count >= 2 ? CLLocation(latitude: numbers[0], longitude: numbers[1]) : nil
     }
 
+    /// Added text, keywords and stars. Apps can only reach these since iOS 27.
+    var hasText: Bool { caption != nil || keywords != nil || rating != nil }
+
+    static var canUseText: Bool { if #available(iOS 27, *) { true } else { false } }
+
     // MARK: Putting them back
+
+    /// Adds these to a photo in this library. Returns false if some of the added text couldn't be kept.
+    static func save(_ details: PhotoDetails, to id: String) async -> Bool {
+        for attempt in 1...3 {
+            guard let asset = PHAsset.fetchAssets(withLocalIdentifiers: [id], options: nil).firstObject else { break }
+            do {
+                try await PHPhotoLibrary.shared().performChanges { details.apply(to: PHAssetChangeRequest(for: asset)) }
+                return canUseText || !details.hasText
+            } catch {
+                try? await Task.sleep(for: .seconds(attempt))
+            }
+        }
+        return !details.hasText
+    }
+
+    /// For a photo that was received before. Never replaces what this iPhone's owner wrote or chose.
+    static func addMissing(_ details: PhotoDetails, to id: String) async -> Bool {
+        guard canUseText, let asset = PHAsset.fetchAssets(withLocalIdentifiers: [id], options: nil).firstObject else { return false }
+        let now = PhotoDetails(asset)
+        var new = details
+        (new.latitude, new.longitude, new.favorite) = (nil, nil, nil)
+        if now.caption != nil { new.caption = nil }
+        if now.rating != nil { new.rating = nil }
+        new.keywords = details.keywords?.filter { now.keywords?.contains($0) != true }
+        if new.caption == nil, new.rating == nil, new.keywords?.isEmpty != false { return true }
+        return await save(new, to: id)
+    }
 
     /// Call inside a Photos change block.
     func apply(to request: PHAssetChangeRequest) {

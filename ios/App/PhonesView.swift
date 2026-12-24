@@ -131,6 +131,11 @@ struct ReceiveView: View {
             LiveChrome(place: .receiving, busy: busy).frame(height: 270).padding(.horizontal, -20)
             Text(title(busy: busy)).font(.title.bold()).accessibilityIdentifier("receiveStatus")
             Text(detail).foregroundStyle(.secondary)
+            if receiver.withoutText > 0 {
+                Label(PhotoDetails.canUseText ? "Added text couldn't be saved on \(receiver.withoutText) of them." : "Added text was left out on \(receiver.withoutText) of them. This iPhone needs iOS 27 for that.",
+                      systemImage: "exclamationmark.triangle.fill")
+                    .font(.subheadline).foregroundStyle(.orange)
+            }
             if receiver.state == .noPhotoAccess {
                 Button("Open iPhone Settings") { openURL(URL(string: UIApplication.openSettingsURLString)!) }.mainAction()
             }

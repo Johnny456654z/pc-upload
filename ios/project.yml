@@ -84,6 +84,7 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.pcupload.app.uitests
         GENERATE_INFOPLIST_FILE: true
+        INFOPLIST_KEY_NSPhotoLibraryUsageDescription: Adds a caption to a test photo.
     dependencies:
       - target: PCUpload
 

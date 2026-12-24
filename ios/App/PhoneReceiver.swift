@@ -20,6 +20,8 @@ final class PhoneReceiver {
     private(set) var state = State.off
     private(set) var question: Question?
     private(set) var saved = 0
+    /// Photos whose added text couldn't be kept.
+    private(set) var withoutText = 0
     private(set) var bytes: Int64 = 0
     private(set) var lastArrival: Date?
 
@@ -119,6 +121,7 @@ final class PhoneReceiver {
 
     func resetCount() {
         saved = 0
+        withoutText = 0
         bytes = 0
         lastArrival = nil
     }
@@ -137,6 +140,7 @@ final class PhoneReceiver {
         switch event {
         case .bytes(let count): bytes += count
         case .saved: saved += 1
+        case .lostText: withoutText += 1
         }
     }
 
@@ -168,7 +172,7 @@ final class PhoneReceiver {
 
 /// One sender's connection: a small HTTP server that streams chunks straight to disk.
 final class PeerConnection: @unchecked Sendable {
-    enum Event: Sendable { case bytes(Int64), saved }
+    enum Event: Sendable { case bytes(Int64), saved, lostText }
 
     private struct Request {
         var method = ""
@@ -263,7 +267,9 @@ final class PeerConnection: @unchecked Sendable {
         case ("POST", 4, "finish"):
             try await reply(await store.finish(parts[2]))
         case ("POST", 4, "save"):
-            if try await store.save(parts[2], expecting: r.query("parts").flatMap(Int.init) ?? 0) { report(.saved) }
+            let result = try await store.save(parts[2], expecting: r.query("parts").flatMap(Int.init) ?? 0)
+            if result.added { report(.saved) }
+            if !result.keptText { report(.lostText) }
             try await reply(PCClient.Finished(name: ""))
         default:
             throw ReceiveError(status: 404, message: "Not found.")

@@ -69,7 +69,7 @@ struct SettingsView: View {
                 } header: {
                     Text("What to send")
                 } footer: {
-                    Text("Originals are always sent in full quality. Edited photos also get a second file with your changes.")
+                    Text("Originals are always sent in full quality, with the captions, keywords, stars, favorites and albums from Photos. Edited photos also get a second file with your changes.")
                 }
 
                 Section {

@@ -26,6 +26,8 @@ public sealed class Tile(string path, bool isFolder, DateTime taken) : INotifyPr
     public DateTime Taken { get; } = taken;
     public bool IsVideo { get; } = !isFolder && Videos.Contains(System.IO.Path.GetExtension(path));
     public string Length { get; private set; } = "";
+    /// <summary>The name, and the text added on the iPhone under it.</summary>
+    public string Tip { get; private set; } = System.IO.Path.GetFileName(path);
     /// <summary>Shown only when there's no picture to show.</summary>
     public string Label => IsFolder || (_asked && _picture is null) ? Name : "";
 
@@ -51,7 +53,9 @@ public sealed class Tile(string path, bool isFolder, DateTime taken) : INotifyPr
         _working++;
         while (Wanted.TryPop(out var tile))
         {
-            var (picture, length) = await Task.Run(() => (FilePicture.Load(tile.Path), tile.IsVideo ? FilePicture.Length(tile.Path) : null));
+            var (picture, length, caption) = await Task.Run(() =>
+                (FilePicture.Load(tile.Path), tile.IsVideo ? FilePicture.Length(tile.Path) : null, Receiver.Core.Sidecar.Caption(tile.Path)));
+            tile.Tip = string.IsNullOrWhiteSpace(caption) ? tile.Name : $"{caption}\n\n{tile.Name}";
             tile._picture = picture;
             tile.Length = length is { } l ? l.ToString(l.TotalHours >= 1 ? @"h\:mm\:ss" : @"m\:ss") : tile.IsVideo ? "Video" : "";
             tile.PropertyChanged?.Invoke(tile, new PropertyChangedEventArgs(null));

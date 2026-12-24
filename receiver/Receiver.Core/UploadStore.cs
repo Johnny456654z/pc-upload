@@ -169,17 +169,20 @@ public sealed class UploadStore
             name = PathRules.Numbered(meta.Name, n);
             File.Move(part, Path.Combine(dir, name), overwrite: false);
         }
-        WriteDetails(Path.Combine(dir, name), meta.Details);
         File.Delete(MetaPath(id));
         FileSaved?.Invoke(new SavedFile(meta.Folder, name, meta.Size, DateTime.Now));
+        WriteDetails(Path.Combine(dir, name), meta.Details);
         return name;
     }
 
-    /// <summary>The photo itself is safe by now, so trouble here must not make the iPhone send it again.</summary>
+    /// <summary>The photo itself is safe by now. If its text can't be saved the iPhone is told, and trying again sends only the text.</summary>
     private static void WriteDetails(string photo, PhotoDetails? details)
     {
         try { Sidecar.Write(photo, details); }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Console.Error.WriteLine($"Details not saved: {e.Message}"); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) 
+        {
+            throw new ReceiverException(500, "The photo arrived, but its added text couldn't be saved on the PC. Try again.");
+        }
     }
 
     private static async Task<string?> FindExistingAsync(string dir, BeginRequest r, CancellationToken ct)

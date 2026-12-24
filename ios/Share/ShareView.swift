@@ -185,6 +185,10 @@ private struct SendingView: View {
                     .font(.system(size: 64)).foregroundStyle(model.failed.isEmpty ? AnyShapeStyle(.tint) : AnyShapeStyle(.orange))
                 Text("\(model.sent) sent to \(model.destination)").font(.title2.bold())
                 if let first = model.failed.first { Text("\(model.failed.count) didn't send. \(first)").foregroundStyle(.secondary) }
+                if model.withoutText > 0 {
+                    Text(PhotoDetails.canUseText ? "Added text (captions) couldn't be read for \(model.withoutText) of them. To include it, choose the photos inside the PC Upload app." : "Added text (captions) wasn't sent. This iPhone needs iOS 27 for that.")
+                        .font(.subheadline).foregroundStyle(.orange)
+                }
             case .stopped(let why):
                 Image(systemName: "wifi.exclamationmark").font(.system(size: 56)).foregroundStyle(.orange)
                 Text("\(model.sent) of \(model.count) sent").font(.title2.bold())

@@ -127,7 +127,7 @@
                 <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Orientation="Horizontal"/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
                 <ItemsControl.ItemTemplate>
                   <DataTemplate>
-                    <Button Style="{StaticResource Photo}" Click="OpenTile" ToolTip="{Binding Name}" AutomationProperties.Name="{Binding Name}"
+                    <Button Style="{StaticResource Photo}" Click="OpenTile" ToolTip="{Binding Tip}" AutomationProperties.Name="{Binding Name}"
                             Width="{Binding TileSize, RelativeSource={RelativeSource AncestorType=Window}}" Height="{Binding TileSize, RelativeSource={RelativeSource AncestorType=Window}}">
                       <Grid Margin="0,0,3,3" Background="#222225" ClipToBounds="True">
                         <Image Source="{Binding Picture}" Stretch="UniformToFill" HorizontalAlignment="Center" VerticalAlignment="Center" RenderOptions.BitmapScalingMode="HighQuality"/>

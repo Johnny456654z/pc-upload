@@ -45,6 +45,18 @@ public static class Sidecar
         File.Move(temporary, path, true);
     }
 
+    /// <summary>The text somebody added to this photo, if any.</summary>
+    public static string? Caption(string photo)
+    {
+        try
+        {
+            var path = photo + Extension;
+            if (!File.Exists(path)) return null;
+            return XDocument.Load(path).Descendants(Dc + "description").Descendants(Rdf + "li").FirstOrDefault()?.Value;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or XmlException) { return null; }
+    }
+
     public static string Build(PhotoDetails d)
     {
         var about = new XElement(Rdf + "Description", new XAttribute(Rdf + "about", ""),

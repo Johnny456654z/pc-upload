@@ -243,6 +243,20 @@ class ReceiverTests(unittest.TestCase):
         # Sent again with a new caption: no second copy, but the caption is updated.
         self.assertEqual(send("a.heic", data, {"caption": "new"}), "have")
         self.assertEqual(ET.parse(side).find(".//dc:description//rdf:li", ns).text, "new")
+        # The text can't be written: the phone hears about it, and trying again only sends the text.
+        blocked = folder / "c.heic.xmp"
+        blocked.mkdir()
+        other = os.urandom(700)
+        s, r = self.begin("c.heic", other, "Captions")
+        self.assertEqual(call("PUT", f"/v1/uploads/{r['id']}/chunk?offset=0", other)[0], 200)
+        self.assertEqual(call("POST", f"/v1/uploads/{r['id']}/finish")[0], 200)
+        again = {"folder": "Captions", "name": "c.heic", "size": 700, "sha256": sha(other), "modifiedMs": 1, "details": {"caption": "keep me"}}
+        self.assertEqual(post("/v1/uploads/begin", again)[0], 500)
+        blocked.rmdir()
+        self.assertEqual(post("/v1/uploads/begin", again)[1]["status"], "have")
+        self.assertIn("keep me", blocked.read_text("utf-8"))
+        (folder / "c.heic").unlink()
+        blocked.unlink()
         # Changed by another program: left alone.
         side.write_text(side.read_text("utf-8").replace("PC Upload", "Lightroom"), "utf-8")
         before = side.read_bytes()

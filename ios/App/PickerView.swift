@@ -172,6 +172,10 @@ struct PickerView: View {
                 Button("Only some photos are shared. Allow all") { openURL(URL(string: UIApplication.openSettingsURLString)!) }
                     .font(.subheadline).quietAction()
             }
+            if !PhotoDetails.canUseText {
+                Text("Added text (captions) won't be sent. This iPhone needs iOS 27 for that.")
+                    .font(.footnote).foregroundStyle(.orange).multilineTextAlignment(.center)
+            }
             HStack(spacing: 10) {
                 filters(model)
                 Button { start(model) } label: {

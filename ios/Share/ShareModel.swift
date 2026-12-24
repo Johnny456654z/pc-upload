@@ -17,6 +17,8 @@ final class ShareModel {
     private(set) var sent = 0
     private(set) var fraction = 0.0
     private(set) var failed: [String] = []
+    /// Sent, but Photos couldn't be asked whether text was added.
+    private(set) var withoutText = 0
     var folder = AppConfig.lastShareFolder
 
     @ObservationIgnored private var remaining: [NSItemProvider]
@@ -86,6 +88,7 @@ final class ShareModel {
         let taken = await MediaDate.taken(file)
         var details = PhotoDetails.find(name: file.lastPathComponent, taken: taken)
         await details?.compare(with: file)
+        let foundText = details != nil && PhotoDetails.canUseText
         let sender = FileSender(client: client, chunkSize: 4 * 1024 * 1024)
         try await sender.send(file: file, name: file.lastPathComponent, folder: folder, date: taken,
                               group: group, role: group == nil ? nil : isPhoto ? "photo" : "video",
@@ -94,6 +97,7 @@ final class ShareModel {
             Task { @MainActor in self.fraction = value }
         }
         if let group { try await client.save(group: group, parts: 1) }
+        if !foundText { withoutText += 1 }
     }
 
     private static func mediaType(_ provider: NSItemProvider) -> String? {
